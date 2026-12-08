@@ -3,6 +3,7 @@ package bridge
 import (
 	"encoding/binary"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -43,6 +44,8 @@ func (n *Native) progress(p *nativeRequest) func() {
 		p.responseID = newID()
 		p.ttsID = newID()
 		p.progressTTS = p.ttsID
+		p.progressAttempts = []string{p.ttsID}
+		p.progressAccepted = ""
 		p.progressAudioDone = make(chan struct{})
 		n.tts[p.ttsID] = p
 		n.mu.Unlock()
@@ -107,7 +110,86 @@ func (n *Native) beginDeferred(p *nativeRequest) error {
 		return err
 	}
 	// Obtain the provider's actual Opus headers; its speech payload is discarded.
-	return n.synthesize(p, "а")
+	if err := n.synthesize(p, "а"); err != nil {
+		return err
+	}
+	n.retryProgressTTS(p)
+	return nil
+}
+
+// retryProgressTTS re-sends the placeholder synthesis while the cloud stays
+// silent. Every attempt has its own message id; the first TtsSpeak to arrive
+// wins (acceptProgressLocked) and the other attempts become stale.
+func (n *Native) retryProgressTTS(p *nativeRequest) {
+	after, retries := n.ProgressTTSRetryAfter, n.ProgressTTSRetries
+	if after <= 0 || retries <= 0 {
+		return
+	}
+	n.wg.Go(func() {
+		for range retries {
+			timer := time.NewTimer(after)
+			select {
+			case <-p.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			n.mu.Lock()
+			if p.canceled || p.progressAccepted != "" || p.audioStarted {
+				n.mu.Unlock()
+				return
+			}
+			id := newID()
+			p.progressAttempts = append(p.progressAttempts, id)
+			p.ttsID, p.progressTTS = id, id
+			n.tts[id] = p
+			attempt := len(p.progressAttempts)
+			n.mu.Unlock()
+			slog.Info("native_progress_tts_retry", "request", requestTag(p.id), "attempt", attempt)
+			if err := n.synthesizeID(p, id, "а"); err != nil {
+				return
+			}
+		}
+	})
+}
+
+// acceptProgressLocked runs under n.mu for a TtsSpeak matched to p, before its
+// header is rewritten.
+func (n *Native) acceptProgressLocked(p *nativeRequest, h *header.TEventHeader) {
+	if p.progressAccepted != "" || len(p.progressAttempts) == 0 {
+		return
+	}
+	id := ""
+	for _, candidate := range []string{h.GetRefMessageId(), h.GetSubRequestRef().GetMessageId(), h.GetSubRequestRef().GetRequestId()} {
+		if slices.Contains(p.progressAttempts, candidate) {
+			id = candidate
+			break
+		}
+	}
+	if id == "" {
+		return
+	}
+	p.progressAccepted = id
+	p.ttsID, p.progressTTS = id, id
+	for _, other := range p.progressAttempts {
+		if other != id {
+			delete(n.tts, other)
+			n.stale[other] = p
+		}
+	}
+}
+
+// staleLocked reports the request of a losing placeholder synthesis.
+func (n *Native) staleLocked(h *header.TEventHeader) *nativeRequest {
+	if h == nil || len(n.stale) == 0 {
+		return nil
+	}
+	for _, id := range []string{h.GetRefMessageId(), h.GetSubRequestRef().GetMessageId(), h.GetSubRequestRef().GetRequestId()} {
+		if q := n.stale[id]; q != nil {
+			return q
+		}
+	}
+	return nil
 }
 func (n *Native) deferredPart(p *nativeRequest, text, voice string, last bool) error {
 	if err := p.ctx.Err(); err != nil {

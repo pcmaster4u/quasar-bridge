@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +75,9 @@ type nativeRequest struct {
 	continuation                    []byte
 	ttsID                           string
 	progressTTS                     string
-	markedTTS                       bool // <speaker> can produce chained Opus streams.
+	progressAttempts                []string // every placeholder synthesis sent to the cloud
+	progressAccepted                string   // the attempt whose TtsSpeak arrived first
+	markedTTS                       bool     // <speaker> can produce chained Opus streams.
 	audio                           oggSpeech
 	audioIsProgress                 bool
 	audioStarted                    bool
@@ -97,6 +100,7 @@ type Native struct {
 	tts              map[string]*nativeRequest
 	streams          map[uint32]*nativeRequest
 	blocked          map[uint32]*nativeRequest
+	stale            map[string]*nativeRequest // losing placeholder syntheses, dropped on arrival
 	wg               sync.WaitGroup
 	OnRoute          func(id, route string)
 	GateText         bool
@@ -104,11 +108,16 @@ type Native struct {
 	DecisionDelay    time.Duration
 	ProgressAfter    time.Duration
 	ProgressInterval time.Duration
+	// The cloud occasionally never answers the placeholder synthesis. Without
+	// its TtsSpeak the station never starts playback and drops the request
+	// after 10 s, losing the finished answer, so the synthesis is re-sent.
+	ProgressTTSRetryAfter time.Duration
+	ProgressTTSRetries    int
 }
 
 func NewNative(ctx context.Context, up, down Sender, resolver Resolver) *Native {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Native{connectionScope: newID(), ctx: ctx, cancel: cancel, up: up, down: down, resolver: resolver, ShouldListen: true, requests: map[string]*nativeRequest{}, tts: map[string]*nativeRequest{}, streams: map[uint32]*nativeRequest{}, blocked: map[uint32]*nativeRequest{}}
+	return &Native{connectionScope: newID(), ctx: ctx, cancel: cancel, up: up, down: down, resolver: resolver, ShouldListen: true, requests: map[string]*nativeRequest{}, tts: map[string]*nativeRequest{}, streams: map[uint32]*nativeRequest{}, blocked: map[uint32]*nativeRequest{}, stale: map[string]*nativeRequest{}, ProgressTTSRetryAfter: 1500 * time.Millisecond, ProgressTTSRetries: 2}
 }
 func (n *Native) Close() {
 	n.cancel()
@@ -210,6 +219,10 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 			delete(n.requests, p.id)
 			delete(n.tts, p.ttsID)
 			delete(n.tts, p.progressTTS)
+			for _, id := range p.progressAttempts {
+				delete(n.tts, id)
+				delete(n.stale, id)
+			}
 			for stream, q := range n.blocked {
 				if q == p {
 					delete(n.blocked, stream)
@@ -258,15 +271,25 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 	if c := e.GetCancelRequest(); c != nil {
 		n.mu.Lock()
 		p := n.requests[c.GetRequestMessageId()]
-		ttsID := ""
+		var ttsIDs []string
 		if p != nil {
 			p.canceled = true
 			p.cancel()
-			ttsID = p.ttsID
+			if p.ttsID != "" {
+				ttsIDs = append(ttsIDs, p.ttsID)
+			}
+			// Placeholder retries still pending in the cloud.
+			if p.progressAccepted == "" {
+				for _, id := range p.progressAttempts {
+					if id != p.ttsID {
+						ttsIDs = append(ttsIDs, id)
+					}
+				}
+			}
 		}
 		n.mu.Unlock()
-		if ttsID != "" {
-			_ = n.sendCancel(ctx, ttsID)
+		for _, id := range ttsIDs {
+			_ = n.sendCancel(ctx, id)
 		}
 	}
 	return n.up(ctx, k, data)
@@ -324,7 +347,17 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			n.mu.Unlock()
 			return nil
 		}
+		if n.stale[sc.GetMessageId()] != nil {
+			n.mu.Unlock()
+			return nil
+		}
 		p := n.tts[sc.GetMessageId()]
+		if p != nil && sc.GetClose() != nil && p.progressAccepted == "" && slices.Contains(p.progressAttempts, sc.GetMessageId()) {
+			// A placeholder attempt ended before any speech; another attempt
+			// may still answer, so the request must not fail on it.
+			n.mu.Unlock()
+			return nil
+		}
 		if p == nil {
 			p = n.streams[uint32(sc.GetStreamId())]
 		}
@@ -395,6 +428,13 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		delete(n.streams, uint32(e.GetHeader().GetStreamId()))
 		delete(n.blocked, uint32(e.GetHeader().GetStreamId()))
 	}
+	if q := n.staleLocked(e.GetHeader()); q != nil {
+		if f.Kind() == "TtsSpeak" {
+			n.blocked[uint32(e.GetHeader().GetStreamId())] = q
+		}
+		n.mu.Unlock()
+		return nil
+	}
 	p, isTTS := n.findLocked(e.GetHeader())
 	if r := e.GetAliceResponse(); r != nil {
 		var ds []string
@@ -410,8 +450,16 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 	}
 	if isTTS {
 		if p.canceled {
+			if f.Kind() == "TtsSpeak" {
+				// Keep a late synthesis of a canceled request off the speaker.
+				n.blocked[uint32(e.GetHeader().GetStreamId())] = p
+			}
 			n.mu.Unlock()
 			return nil
+		}
+		if e.GetTtsSpeak() != nil {
+			// Before the header is rewritten: it still names the synthesis.
+			n.acceptProgressLocked(p, e.GetHeader())
 		}
 		e.Header.RefMessageId = p.id
 		if ref := e.Header.SubRequestRef; ref != nil {
@@ -724,6 +772,9 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 	return n.synthesize(p, speech)
 }
 func (n *Native) synthesize(p *nativeRequest, text string) error {
+	return n.synthesizeID(p, p.ttsID, text)
+}
+func (n *Native) synthesizeID(p *nativeRequest, id, text string) error {
 	if p.inputWhisper {
 		text = `<speaker is_whisper="true">` + text
 		slog.Info("tts_whisper_enabled", "request", requestTag(p.id))
@@ -733,7 +784,7 @@ func (n *Native) synthesize(p *nativeRequest, text string) error {
 		p.markedTTS = true
 		n.mu.Unlock()
 	}
-	t := &client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: p.ttsID}, Event: &client.TClientMessage_TEvent_TtsGenerate{TtsGenerate: &tts.TTtsGenerate{Text: new(text), Lang: new("ru-RU"), Format: new("audio/opus")}}}}}
+	t := &client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: id}, Event: &client.TClientMessage_TEvent_TtsGenerate{TtsGenerate: &tts.TTtsGenerate{Text: new(text), Lang: new("ru-RU"), Format: new("audio/opus")}}}}}
 	b, err := (wire.Frame{Client: t, Prefix: []byte("AAPI")}).Marshal()
 	if err != nil {
 		return err
