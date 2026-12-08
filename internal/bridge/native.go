@@ -72,6 +72,7 @@ type nativeRequest struct {
 	route                           string
 	ctx                             context.Context
 	cancel                          context.CancelFunc
+	deferredSeen                    bool
 	started, canceled, local, cloud bool
 	continuation                    []byte
 	ttsID                           string
@@ -515,12 +516,16 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			text = r.GetVoiceResponse().GetOutputSpeech().GetText()
 		}
 		replaceable = true
-	} else if d := e.GetDeferredAliceResponse(); d != nil && p.cloud && !p.ttsStarted {
+	} else if d := e.GetDeferredAliceResponse(); d != nil && p.cloud && !p.deferredSeen {
 		// Neural answers of the cloud arrive as a stream of deferred chunks; the
 		// first chunk already carries the opening words, enough to spot a refusal.
-		if base := d.GetBaseResponse(); base != nil && onlyPlaceholders(base.GetDirectives()) {
-			text = cmp.Or(base.GetText(), deferredResponseSpeech(base))
-			replaceable = true
+		// Only that first chunk is judged: a later one is the middle of an answer.
+		if base := d.GetBaseResponse(); base != nil {
+			if text = cmp.Or(base.GetText(), deferredResponseSpeech(base)); strings.TrimSpace(text) != "" {
+				p.deferredSeen = true
+				replaceable = onlyPlaceholders(base.GetDirectives()) && !p.ttsStarted
+				slog.Info("native_deferred_first_chunk", "request", requestTag(p.id), "tts_started", p.ttsStarted, "refusal", n.isRefusal(text))
+			}
 		}
 	}
 	if replaceable {

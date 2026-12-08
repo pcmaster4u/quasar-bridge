@@ -108,3 +108,31 @@ func TestNativeStreamedAnswerPassesThrough(t *testing.T) {
 		t.Fatal("normal answer was held back")
 	}
 }
+
+// Only the first chunk is judged: a refusal-like sentence in the middle of a
+// normal streamed answer must not hand the request to the fallback.
+func TestNativeStreamedMidAnswerRefusalIgnored(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	up := make(chan []byte, 8)
+	down := make(chan []byte, 16)
+	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, fallbackResolver{})
+	defer n.Close()
+	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "stream-mid"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("расскажи сказку")}}}}}}})
+	if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
+		t.Fatal(err)
+	}
+	<-up
+	_ = n.Server(ctx, websocket.MessageBinary, deferredChunk("stream-mid", "Жил-был старик."))
+	_ = n.Server(ctx, websocket.MessageBinary, deferredChunk("stream-mid", "Не знаю, что сказать, говорил он."))
+	for i := 0; i < 2; i++ {
+		select {
+		case b := <-down:
+			if f := wire.Decode(b, wire.ServerToClient); f.Kind() != "DeferredAliceResponse" {
+				t.Fatalf("chunk %d replaced by %s", i, f.Kind())
+			}
+		case <-ctx.Done():
+			t.Fatalf("chunk %d held back", i)
+		}
+	}
+}
