@@ -365,19 +365,28 @@ var DefaultStreamRefusalMarkers = []string{"не знаю", "не в курсе"
 // of a streamed neural answer, or a whole answer without actions). Alice words
 // a refusal freely, so besides the strict prefix rule a marker anywhere in the
 // first sentence counts; later sentences do not, they may hold a real answer.
-func (p *RoutingPolicy) isStreamRefusal(text string) bool {
+// A marker the question itself holds («что значит „нет доступа“») is a quote,
+// not a refusal, and is not counted.
+func (p *RoutingPolicy) isStreamRefusal(question, text string) bool {
 	if !p.refusalEnabled {
 		return false
 	}
 	if p.isRefusal(text) {
 		return true
 	}
-	s := strings.ReplaceAll(strings.Join(strings.Fields(strings.ToLower(text)), " "), "ё", "е")
-	s = stripRefusalLead(s)
+	fold := func(s string) string {
+		return strings.ReplaceAll(strings.Join(strings.Fields(strings.ToLower(s)), " "), "ё", "е")
+	}
+	s, q := stripRefusalLead(fold(text)), fold(question)
 	if i := strings.IndexAny(s, ".!?…"); i >= 0 {
 		s = s[:i]
 	}
-	return containsOne(s, p.refusalMarkers)
+	for _, m := range p.refusalMarkers {
+		if strings.Contains(s, m) && !strings.Contains(q, m) {
+			return true
+		}
+	}
+	return false
 }
 
 var builtInRouting = func() *RoutingPolicy {

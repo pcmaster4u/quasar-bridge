@@ -525,7 +525,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 				p.deferredSeen = true
 				streamed = true
 				replaceable = onlyPlaceholders(base.GetDirectives()) && !p.ttsStarted
-				refusal = n.isStreamRefusal(text)
+				refusal = n.isStreamRefusal(p.text, text)
 				var ds []string
 				for _, d := range base.GetDirectives() {
 					ds = append(ds, d.GetType()+":"+d.GetName())
@@ -535,7 +535,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		}
 	}
 	if replaceable && !streamed {
-		refusal = n.isStreamRefusal(text)
+		refusal = n.isStreamRefusal(p.text, text)
 	}
 	if replaceable && streamed && refusal {
 		if resolver, ok := n.resolver.(FallbackResolver); ok {
@@ -878,11 +878,11 @@ func onlyPlaceholders(directives []*directives.TDirective) bool {
 	return true
 }
 
-func (n *Native) isStreamRefusal(text string) bool {
-	if detector, ok := n.resolver.(interface{ IsStreamRefusal(string) bool }); ok {
-		return detector.IsStreamRefusal(text)
+func (n *Native) isStreamRefusal(question, text string) bool {
+	if detector, ok := n.resolver.(interface{ IsStreamRefusal(string, string) bool }); ok {
+		return detector.IsStreamRefusal(question, text)
 	}
-	return IsStreamRefusal(text)
+	return IsStreamRefusal(question, text)
 }
 
 func (n *Native) isRefusal(text string) bool {

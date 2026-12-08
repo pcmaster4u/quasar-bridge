@@ -285,10 +285,12 @@ func (e *Engine) RoutingStatus() RoutingStatus {
 }
 func (e *Engine) IsRefusal(text string) bool { return e.policy().isRefusal(text) }
 func IsRefusal(text string) bool             { return builtInRouting.isRefusal(text) }
-func (e *Engine) IsStreamRefusal(text string) bool {
-	return e.policy().isStreamRefusal(text)
+func (e *Engine) IsStreamRefusal(question, text string) bool {
+	return e.policy().isStreamRefusal(question, text)
 }
-func IsStreamRefusal(text string) bool { return builtInRouting.isStreamRefusal(text) }
+func IsStreamRefusal(question, text string) bool {
+	return builtInRouting.isStreamRefusal(question, text)
+}
 
 // DecideWithWakeWord supplies the same activation tag as a speaker session.
 func (e *Engine) DecideWithWakeWord(ctx context.Context, text, word string) RouteDecision {

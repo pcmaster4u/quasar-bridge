@@ -45,14 +45,17 @@ func TestStreamRefusalRealChunks(t *testing.T) {
 		"Окей, поехали.",
 	}
 	for _, s := range refusals {
-		if !IsStreamRefusal(s) {
+		if !IsStreamRefusal("кто последний пришел домой", s) {
 			t.Errorf("refusal missed: %q", s)
 		}
 	}
 	for _, s := range answers {
-		if IsStreamRefusal(s) {
+		if IsStreamRefusal("кто последний пришел домой", s) {
 			t.Errorf("answer taken for a refusal: %q", s)
 		}
+	}
+	if IsStreamRefusal("что значит нет доступа", "«Нет доступа» значит, что войти нельзя.") {
+		t.Error("a marker quoted from the question taken for a refusal")
 	}
 }
 
