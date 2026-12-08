@@ -535,7 +535,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		}
 	}
 	if replaceable && !streamed {
-		refusal = n.isRefusal(text)
+		refusal = n.isStreamRefusal(text)
 	}
 	if replaceable && streamed && refusal {
 		if resolver, ok := n.resolver.(FallbackResolver); ok {
@@ -555,7 +555,14 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			query := p.text
 			n.mu.Unlock()
 			n.wg.Go(func() {
+				// The model answers in 8–16 s; the same placeholder as on the
+				// llm route keeps the station from dropping the request.
+				stop := func() {}
+				if n.ProgressAfter > 0 {
+					stop = n.progress(p)
+				}
 				result, err := resolver.Fallback(p.ctx, query)
+				stop()
 				if p.ctx.Err() != nil {
 					return
 				}
@@ -575,6 +582,11 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			})
 			return nil
 		}
+	}
+	if d := e.GetDeferredAliceResponse(); d != nil && d.GetResponsePartialNum() > p.partial {
+		// This cloud chunk reaches the speaker: chunks the bridge may send later
+		// in the same stream (streamedFallbackLocked) must number after it.
+		p.partial = d.GetResponsePartialNum()
 	}
 	emptyFinal := false
 	switch f.Kind() {

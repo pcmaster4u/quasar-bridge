@@ -356,14 +356,15 @@ func (p *RoutingPolicy) isRefusal(text string) bool {
 	return false
 }
 
-// DefaultStreamRefusalMarkers are the ways the neural Alice says she cannot
-// answer: «Да правда не в курсе», «Честно — не знаю, сколько…».
-var DefaultStreamRefusalMarkers = []string{"не знаю", "не в курсе", "понятия не имею", "не имею понятия", "не могу сказать", "не могу ответить", "не могу подсказать", "не подскажу", "не могу знать", "не могу проверить", "нет доступа", "не имею доступа", "нет данных", "нет информации", "нет сведений", "не располагаю", "мне неизвестно", "затрудняюсь", "сложно сказать", "трудно сказать"}
+// DefaultStreamRefusalMarkers are the ways Alice says she cannot answer:
+// «Да правда не в курсе», «Честно — не знаю, сколько…», «Не нашла
+// подходящих устройств».
+var DefaultStreamRefusalMarkers = []string{"не знаю", "не в курсе", "понятия не имею", "не имею понятия", "не могу сказать", "не могу ответить", "не могу подсказать", "не подскажу", "не могу знать", "не могу проверить", "нет доступа", "не имею доступа", "нет данных", "нет информации", "нет сведений", "не располагаю", "мне неизвестно", "затрудняюсь", "сложно сказать", "трудно сказать", "не нашла подходящ", "не нашла устройств"}
 
-// isStreamRefusal judges the first chunk of a streamed neural answer. The
-// neural Alice words a refusal freely, so besides the strict prefix rule a
-// marker anywhere in the first sentence counts; later sentences do not, they
-// may hold a real answer.
+// isStreamRefusal judges a cloud answer that may be replaced (the first chunk
+// of a streamed neural answer, or a whole answer without actions). Alice words
+// a refusal freely, so besides the strict prefix rule a marker anywhere in the
+// first sentence counts; later sentences do not, they may hold a real answer.
 func (p *RoutingPolicy) isStreamRefusal(text string) bool {
 	if !p.refusalEnabled {
 		return false

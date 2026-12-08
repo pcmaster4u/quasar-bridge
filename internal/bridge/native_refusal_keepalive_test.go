@@ -13,6 +13,7 @@ import (
 	header "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
 	client "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/client"
 	server "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
+	deferred "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/streaming"
 	"quasarbridge/internal/wire"
 )
 
@@ -24,6 +25,7 @@ func TestStreamRefusalRealChunks(t *testing.T) {
 		" Честно — не знаю.",
 		"Понятия не имею, кто пришёл.",
 		"У меня нет доступа к датчикам дома.",
+		"Не нашла подходящих устройств. Проверьте настройки умного дома.",
 	}
 	answers := []string{
 		"Хорошо, следующий будильник в 8 часов утра.",
@@ -36,6 +38,11 @@ func TestStreamRefusalRealChunks(t *testing.T) {
 		"Есть.",
 		" Зависит от квартиры.",
 		"До Луны около 384 тысяч километров. Точно не знаю, сколько лететь.",
+		"Горячей воды нет, нужно нагреть.",
+		"Бойлер сейчас греет воду, уже есть запас на три душа. Бойлер сейчас греет.",
+		"Сегодня температура воды до 21 градуса.",
+		"Сейчас в Реховоте +12, ощущается как +10. Сегодня от +10 до +15.",
+		"Окей, поехали.",
 	}
 	for _, s := range refusals {
 		if !IsStreamRefusal(s) {
@@ -116,6 +123,55 @@ func TestNativeStreamedRefusalKeepsSpeakerWaiting(t *testing.T) {
 				}
 			default:
 				t.Fatalf("unexpected %s to the speaker", f.Kind())
+			}
+		case <-ctx.Done():
+			t.Fatal("no fallback answer")
+		}
+	}
+}
+
+// Empty cloud chunks that reached the speaker before the refusal keep their
+// numbers: the bridge's own chunks continue after them.
+func TestNativeStreamedFallbackContinuesNumbering(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	up := make(chan []byte, 16)
+	down := make(chan []byte, 64)
+	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, slowFallbackResolver{delay: 100 * time.Millisecond})
+	n.ProgressInterval = 30 * time.Millisecond
+	defer n.Close()
+	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "numbered"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("кто дома")}}}}}}})
+	if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
+		t.Fatal(err)
+	}
+	<-up
+	chunk := func(num uint32, text string) []byte {
+		base := &deferred.TDeferedAliceResponseProto_TBaseResponse{Text: &text}
+		return aa(&server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
+			Header: &header.TEventHeader{RefMessageId: "numbered"},
+			Event:  &server.TServerMessage_TEvent_DeferredAliceResponse{DeferredAliceResponse: &deferred.TDeferedAliceResponseProto{ResponsePartialNum: num, TDeferredResponse: &deferred.TDeferedAliceResponseProto_BaseResponse{BaseResponse: base}}},
+		}}})
+	}
+	_ = n.Server(ctx, websocket.MessageBinary, chunk(1, ""))
+	_ = n.Server(ctx, websocket.MessageBinary, chunk(2, ""))
+	_ = n.Server(ctx, websocket.MessageBinary, chunk(3, "Понятия не имею."))
+	last := uint32(0)
+	for {
+		select {
+		case b := <-down:
+			d := wire.Decode(b, wire.ServerToClient).Server.GetEvent().GetDeferredAliceResponse()
+			if d == nil {
+				continue
+			}
+			if d.GetResponsePartialNum() <= last {
+				t.Fatalf("chunk number %d after %d", d.GetResponsePartialNum(), last)
+			}
+			last = d.GetResponsePartialNum()
+			if d.GetIsLast() {
+				if last < 4 {
+					t.Fatalf("answer numbered %d, cloud already sent 2", last)
+				}
+				return
 			}
 		case <-ctx.Done():
 			t.Fatal("no fallback answer")
