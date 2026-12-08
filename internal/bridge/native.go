@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	directives "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/directives"
 	request "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
 	response "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_response"
 	asrcommon "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/asr_result/common"
@@ -505,15 +506,24 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		n.mu.Unlock()
 		return nil
 	}
+	text, replaceable := "", false
 	if r := e.GetAliceResponse(); r != nil && p.cloud && !p.ttsStarted && canReplaceResponse(r) {
-		text := ""
 		for _, card := range r.GetResponse().GetCards() {
 			text += card.GetText() + " "
 		}
 		if strings.TrimSpace(text) == "" {
 			text = r.GetVoiceResponse().GetOutputSpeech().GetText()
 		}
-
+		replaceable = true
+	} else if d := e.GetDeferredAliceResponse(); d != nil && p.cloud && !p.ttsStarted {
+		// Neural answers of the cloud arrive as a stream of deferred chunks; the
+		// first chunk already carries the opening words, enough to spot a refusal.
+		if base := d.GetBaseResponse(); base != nil && onlyPlaceholders(base.GetDirectives()) {
+			text = cmp.Or(base.GetText(), deferredResponseSpeech(base))
+			replaceable = true
+		}
+	}
+	if replaceable {
 		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusal(text) {
 			p.local = true
 			if n.OnRoute != nil {
@@ -820,7 +830,13 @@ func (n *Native) ack(p *nativeRequest) error {
 }
 
 func canReplaceResponse(r *response.TAliceResponseProto) bool {
-	for _, d := range r.GetResponse().GetDirectives() {
+	return onlyPlaceholders(r.GetResponse().GetDirectives())
+}
+
+// onlyPlaceholders reports whether the directives are nothing but the
+// tts_play_placeholder marker, i.e. the response does no action of its own.
+func onlyPlaceholders(directives []*directives.TDirective) bool {
+	for _, d := range directives {
 		if d.GetType() != "client_action" || d.GetName() != "tts_play_placeholder" {
 			return false
 		}

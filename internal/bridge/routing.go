@@ -336,7 +336,7 @@ func (p *RoutingPolicy) isRefusal(text string) bool {
 	if !p.refusalEnabled {
 		return false
 	}
-	s := strings.Join(strings.Fields(strings.ToLower(text)), " ")
+	s := stripRefusalLead(strings.Join(strings.Fields(strings.ToLower(text)), " "))
 	for _, prefix := range p.refusalPrefixes {
 		if strings.HasPrefix(s, prefix) {
 			return containsOne(s, p.refusalPhrases)
@@ -352,3 +352,24 @@ var builtInRouting = func() *RoutingPolicy {
 	}
 	return p
 }()
+
+// refusalLeads are filler openers the neural Alice puts before a refusal:
+// «Честно — не знаю», «Если честно, не могу».
+var refusalLeads = []string{"если честно", "честно говоря", "по правде говоря", "честно", "прямо скажу", "что ж", "увы и ах"}
+
+// stripRefusalLead drops leading filler words and punctuation so the refusal
+// prefixes are matched against the real start of the answer.
+func stripRefusalLead(s string) string {
+	const punct = " ,.:;!?-—–…"
+	s = strings.TrimLeft(s, punct)
+	for again := true; again; {
+		again = false
+		for _, lead := range refusalLeads {
+			if rest, ok := strings.CutPrefix(s, lead); ok && (rest == "" || strings.ContainsRune(punct, []rune(rest)[0])) {
+				s, again = strings.TrimLeft(rest, punct), true
+				break
+			}
+		}
+	}
+	return s
+}
