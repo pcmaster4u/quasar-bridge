@@ -91,4 +91,3 @@ func (n *Native) keepStreamAlive(p *nativeRequest) func() {
 	}()
 	return func() { close(stop); <-done }
 }
-
