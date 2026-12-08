@@ -47,6 +47,9 @@ type RefusalConfig struct {
 	Enabled     bool     `json:"enabled"`
 	Prefixes    []string `json:"prefixes"`
 	ContainsAny []string `json:"contains_any"`
+	// StreamMarkers are matched anywhere in the first sentence of the first
+	// streamed (neural) chunk; empty means DefaultStreamRefusalMarkers.
+	StreamMarkers []string `json:"stream_markers,omitempty"`
 }
 type RouteDecision struct {
 	ticket   dialogue.Ticket
@@ -82,6 +85,7 @@ type RoutingPolicy struct {
 	classifierEnabled               bool
 	refusalEnabled                  bool
 	refusalPrefixes, refusalPhrases []string
+	refusalMarkers                  []string
 	revision                        string
 }
 
@@ -257,6 +261,13 @@ func CompileRouting(cfg RoutingConfig) (*RoutingPolicy, error) {
 	if p.refusalPhrases, err = foldTerms(cfg.Refusal.ContainsAny, true); err != nil {
 		return nil, errors.New("invalid refusal contains_any")
 	}
+	markers := cfg.Refusal.StreamMarkers
+	if len(markers) == 0 {
+		markers = DefaultStreamRefusalMarkers
+	}
+	if p.refusalMarkers, err = foldTerms(markers, true); err != nil {
+		return nil, errors.New("invalid refusal stream_markers")
+	}
 	if p.refusalEnabled && (len(p.refusalPrefixes) == 0 || len(p.refusalPhrases) == 0) {
 		return nil, errors.New("enabled refusal matcher requires prefixes and contains_any")
 	}
@@ -343,6 +354,29 @@ func (p *RoutingPolicy) isRefusal(text string) bool {
 		}
 	}
 	return false
+}
+
+// DefaultStreamRefusalMarkers are the ways the neural Alice says she cannot
+// answer: «Да правда не в курсе», «Честно — не знаю, сколько…».
+var DefaultStreamRefusalMarkers = []string{"не знаю", "не в курсе", "понятия не имею", "не имею понятия", "не могу сказать", "не могу ответить", "не могу подсказать", "не подскажу", "не могу знать", "не могу проверить", "нет доступа", "не имею доступа", "нет данных", "нет информации", "нет сведений", "не располагаю", "мне неизвестно", "затрудняюсь", "сложно сказать", "трудно сказать"}
+
+// isStreamRefusal judges the first chunk of a streamed neural answer. The
+// neural Alice words a refusal freely, so besides the strict prefix rule a
+// marker anywhere in the first sentence counts; later sentences do not, they
+// may hold a real answer.
+func (p *RoutingPolicy) isStreamRefusal(text string) bool {
+	if !p.refusalEnabled {
+		return false
+	}
+	if p.isRefusal(text) {
+		return true
+	}
+	s := strings.ReplaceAll(strings.Join(strings.Fields(strings.ToLower(text)), " "), "ё", "е")
+	s = stripRefusalLead(s)
+	if i := strings.IndexAny(s, ".!?…"); i >= 0 {
+		s = s[:i]
+	}
+	return containsOne(s, p.refusalMarkers)
 }
 
 var builtInRouting = func() *RoutingPolicy {

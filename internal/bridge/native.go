@@ -507,7 +507,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		n.mu.Unlock()
 		return nil
 	}
-	text, replaceable := "", false
+	text, replaceable, streamed, refusal := "", false, false, false
 	if r := e.GetAliceResponse(); r != nil && p.cloud && !p.ttsStarted && canReplaceResponse(r) {
 		for _, card := range r.GetResponse().GetCards() {
 			text += card.GetText() + " "
@@ -523,13 +523,29 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		if base := d.GetBaseResponse(); base != nil {
 			if text = cmp.Or(base.GetText(), deferredResponseSpeech(base)); strings.TrimSpace(text) != "" {
 				p.deferredSeen = true
+				streamed = true
 				replaceable = onlyPlaceholders(base.GetDirectives()) && !p.ttsStarted
-				slog.Info("native_deferred_first_chunk", "request", requestTag(p.id), "tts_started", p.ttsStarted, "refusal", n.isRefusal(text))
+				refusal = n.isStreamRefusal(text)
+				var ds []string
+				for _, d := range base.GetDirectives() {
+					ds = append(ds, d.GetType()+":"+d.GetName())
+				}
+				slog.Info("native_deferred_first_chunk", "request", requestTag(p.id), "tts_started", p.ttsStarted, "refusal", refusal, "replaceable", replaceable, "directives", ds)
 			}
 		}
 	}
-	if replaceable {
-		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusal(text) {
+	if replaceable && !streamed {
+		refusal = n.isRefusal(text)
+	}
+	if replaceable && streamed && refusal {
+		if resolver, ok := n.resolver.(FallbackResolver); ok {
+			n.streamedFallbackLocked(p, resolver)
+			n.mu.Unlock()
+			return nil
+		}
+	}
+	if replaceable && !streamed {
+		if resolver, ok := n.resolver.(FallbackResolver); ok && refusal {
 			p.local = true
 			if n.OnRoute != nil {
 				n.OnRoute(p.id, "llm")
@@ -839,14 +855,22 @@ func canReplaceResponse(r *response.TAliceResponseProto) bool {
 }
 
 // onlyPlaceholders reports whether the directives are nothing but the
-// tts_play_placeholder marker, i.e. the response does no action of its own.
+// tts_play_placeholder marker and LED animations (draw_*), i.e. the response
+// does no action of its own.
 func onlyPlaceholders(directives []*directives.TDirective) bool {
 	for _, d := range directives {
-		if d.GetType() != "client_action" || d.GetName() != "tts_play_placeholder" {
+		if d.GetType() != "client_action" || (d.GetName() != "tts_play_placeholder" && !strings.HasPrefix(d.GetName(), "draw_")) {
 			return false
 		}
 	}
 	return true
+}
+
+func (n *Native) isStreamRefusal(text string) bool {
+	if detector, ok := n.resolver.(interface{ IsStreamRefusal(string) bool }); ok {
+		return detector.IsStreamRefusal(text)
+	}
+	return IsStreamRefusal(text)
 }
 
 func (n *Native) isRefusal(text string) bool {

@@ -71,13 +71,21 @@ func TestNativeStreamedRefusalUsesLLM(t *testing.T) {
 		case b := <-down:
 			f := wire.Decode(b, wire.ServerToClient)
 			switch f.Kind() {
-			case "DeferredAliceResponse", "TtsSpeak", "opaque":
+			case "TtsSpeak", "opaque", "AliceResponse":
 				t.Fatalf("cloud refusal leaked to the speaker: %s", f.Kind())
-			case "AliceResponse":
-				if f.Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetOutputSpeech().GetText() != "Ответ после отказа" {
-					t.Fatal("refusal was delivered instead of the fallback")
+			case "DeferredAliceResponse":
+				d := f.Server.GetEvent().GetDeferredAliceResponse()
+				switch got := d.GetBaseResponse().GetText(); got {
+				case "":
+					continue // keep-alive chunk of the same stream
+				case "Ответ после отказа":
+					if !d.GetIsLast() {
+						t.Fatal("fallback answer is not the last chunk")
+					}
+					return
+				default:
+					t.Fatalf("cloud refusal leaked to the speaker: %q", got)
 				}
-				return
 			}
 		case <-ctx.Done():
 			t.Fatal("no fallback answer")
