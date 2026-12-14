@@ -12,6 +12,7 @@ import (
 
 func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured bool, historyRead *bool) (string, error) {
 	start := time.Now()
+	ctx, calls := withToolRecorder(ctx)
 	answer, err := a.completeOnce(ctx, messages, structured, historyRead)
 	primaryMS := time.Since(start).Milliseconds()
 	if a.Fallback == nil || structured || ctx.Err() != nil || *historyRead {
@@ -26,7 +27,10 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 			break
 		}
 	}
-	if !question || errors.Is(err, context.Canceled) {
+	// The primary may have run a state-changing tool before failing. Repeating it
+	// through another model would do the action twice, so any call outside the
+	// read-only set (the question toolset or built-in readers) blocks the fallback.
+	if !question || errors.Is(err, context.Canceled) || !calls.onlyReadOnly() {
 		return answer, err
 	}
 	reason := ""
@@ -66,6 +70,9 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 				done = append(done, entry.key, model)
 			}
 		}
+	}
+	if fallbackErr != nil {
+		done = append(done, "error", fallbackErr.Error())
 	}
 	slog.Info("llm_fallback_done", done...)
 	if fallbackErr != nil {

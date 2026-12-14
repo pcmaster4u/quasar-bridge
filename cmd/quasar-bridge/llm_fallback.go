@@ -36,6 +36,11 @@ func (c llmFallbackConfig) validate() error {
 	if c.APIKeyEnv == "" || !envNamePattern.MatchString(c.APIKeyEnv) {
 		return errors.New("llm_fallback.api_key_env must name an environment variable")
 	}
+	if len(c.ChatParameters) > 0 {
+		if err := llm.ValidateChatParameters(c.ChatParameters); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -212,6 +212,9 @@ func (a *Agent) execute(ctx context.Context, call llm.ToolCall, historyRead *boo
 	if *historyRead && !a.allowedAfterHistory(call.Function.Name) {
 		err = errors.New("this tool is blocked after accessing private history in this answer")
 	} else {
+		if _, restricted := a.Tools.(*selectedTools); !restricted {
+			recordTool(ctx, call.Function.Name)
+		}
 		result, err = a.Tools.Call(ctx, call.Function.Name, call.Function.Arguments)
 	}
 	if call.Function.Name == "search_history" && err == nil {

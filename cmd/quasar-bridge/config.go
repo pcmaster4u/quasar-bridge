@@ -211,6 +211,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	if err := cfg.LLMFallback.validate(); err != nil {
 		return cfg, err
 	}
+	if cfg.LLMFallback.enabled() && !cfg.AssistantTools.Enabled {
+		return cfg, errors.New("llm_fallback requires assistant_tools.enabled")
+	}
 	if cfg.Mode == "hybrid" {
 		if cfg.LLMBaseURL == "" || (!modelOptional && cfg.LLMModel == "") {
 			return cfg, errors.New("hybrid mode requires LLM URL and model")

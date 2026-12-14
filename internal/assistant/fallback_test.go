@@ -145,3 +145,34 @@ func TestFallbackNoDataNormalizesText(t *testing.T) {
 		}
 	}
 }
+
+func TestFallbackBlockedAfterNonReadOnlyTool(t *testing.T) {
+	fallbackCalls := 0
+	tools := &fakeMutatingTools{}
+	primary := &Agent{Tools: tools, MaxRounds: 3, MaxCalls: 5, Client: chatFunc(func(_ context.Context, m []llm.Message, defs []llm.Tool) (llm.Message, error) {
+		for _, msg := range m {
+			if msg.Role == "tool" {
+				return llm.Message{}, errors.New("LLM returned HTTP 500")
+			}
+		}
+		return llm.Message{ToolCalls: []llm.ToolCall{{ID: "x", Type: "function", Function: llm.FunctionCall{Name: "add_to_list", Arguments: "{}"}}}}, nil
+	})}
+	primary.Fallback = &Agent{Tools: tools, MaxRounds: 3, MaxCalls: 5, Client: chatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+		fallbackCalls++
+		return llm.Message{Content: "ответ"}, nil
+	})}
+	_, err := primary.Complete(t.Context(), []llm.Message{{Role: "user", Content: "Есть ли молоко? Запиши его в список"}}, false)
+	if err == nil || fallbackCalls != 0 || tools.calls != 1 {
+		t.Fatalf("err=%v fallback=%d tool calls=%d", err, fallbackCalls, tools.calls)
+	}
+}
+
+type fakeMutatingTools struct{ calls int }
+
+func (f *fakeMutatingTools) Definitions() []llm.Tool {
+	return []llm.Tool{{Type: "function", Function: llm.Function{Name: "add_to_list", Parameters: map[string]any{"type": "object"}}}}
+}
+func (f *fakeMutatingTools) Call(context.Context, string, string) (any, error) {
+	f.calls++
+	return map[string]string{"ok": "1"}, nil
+}
