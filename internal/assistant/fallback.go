@@ -107,12 +107,17 @@ func fallbackNoData(answer string) bool {
 	answer = strings.ReplaceAll(strings.ToLower(strings.Join(strings.Fields(answer), " ")), "ё", "е")
 	// An opening about missing evidence of an event can be followed by a
 	// separate factual clause. In that form, judge the following clause.
-	if reported, ok := strings.CutPrefix(answer, "нет данных о том, что "); ok {
-		if _, clause, ok := strings.Cut(reported, ", "); ok {
-			answer = clause
+	for _, lead := range []string{"нет данных о том, что ", "у меня нет данных о том, что "} {
+		if reported, ok := strings.CutPrefix(answer, lead); ok {
+			if _, clause, ok := strings.Cut(reported, ", "); ok && !strings.Contains(clause, "не могу") && !strings.Contains(clause, "не знаю") && !strings.Contains(clause, "нет ") {
+				answer = clause
+			}
+			break
 		}
 	}
-	for _, phrase := range []string{"недостаточно данных", "не удалось найти", "нет данных", "нет информации", "не нашел", "не нашла", "нет доступа", "не могу найти", "не имею доступа", "недоступ", "отсутству", "не могу определить", "не знаю"} {
+	// Whole phrases about missing data: bare «отсутствует»/«недоступен» are
+	// normal state answers («Илай отсутствует дома», «Кондиционер недоступен»).
+	for _, phrase := range []string{"недостаточно данных", "не удалось найти", "нет данных", "нет информации", "нет сведений", "не нашел", "не нашла", "нет доступа", "не могу найти", "не имею доступа", "данные отсутствуют", "информация отсутствует", "отсутствуют данные", "отсутствует информация", "данные недоступны", "информация недоступна", "не могу определить", "не знаю"} {
 		if strings.Contains(answer, phrase) {
 			return true
 		}

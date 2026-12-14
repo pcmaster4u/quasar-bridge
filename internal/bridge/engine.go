@@ -242,7 +242,9 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 			return RouteDecision{Route: "home", Source: "dialogue"}
 		}
 		if dialogue.IsFollowup(text) {
-			if !assistant.InformationalQuestion(text) {
+			// A follow-up command goes to Alice; elliptic follow-ups
+			// («а вчера», «да», «подробнее») keep the dialogue route.
+			if snapshot.Route != "home" && assistant.ExplicitAction(text) {
 				return RouteDecision{Route: "yandex", Source: "dialogue"}
 			}
 			return RouteDecision{Route: snapshot.Route, Source: "dialogue"}

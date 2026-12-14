@@ -253,6 +253,8 @@ func TestObservedRefusalAndNormalAnswers(t *testing.T) {
 		"Мне неизвестно, кто дома.":        true,
 		"Горячей воды хватит на один душ.": false,
 		"Сделано": false,
+		// «я не вижу» alone is not a refusal marker.
+		"Я не вижу проблем: все двери закрыты.": false,
 		// A refusal with a generic estimate still opens with a refusal.
 		"Этого я не знаю, но обычно бойлер греет час": true,
 	} {

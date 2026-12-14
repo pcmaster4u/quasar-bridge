@@ -240,6 +240,9 @@ func TestDialogueFollowupRoutesCommandToAlice(t *testing.T) {
 	for text, want := range map[string]string{
 		"А включи свет в коридоре": "yandex",
 		"А где находится Илай":     "llm",
+		"а вчера":                  "llm",
+		"да":                       "llm",
+		"подробнее":                "llm",
 	} {
 		t.Run(text, func(t *testing.T) {
 			e := &Engine{LLM: completionFunc(func(context.Context, []llm.Message, bool) (string, error) {

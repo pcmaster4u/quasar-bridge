@@ -517,7 +517,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		return nil
 	}
 	text, replaceable := n.refusalCandidateLocked(p, e)
-	if replaceable && assistant.InformationalQuestion(p.text) {
+	if replaceable && !assistant.ExplicitAction(p.text) {
 		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusalAnswer(text, p.text) {
 			p.local = true
 			slog.Info("native_refusal_detected", "request", requestTag(p.id))
