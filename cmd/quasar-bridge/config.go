@@ -58,6 +58,7 @@ type config struct {
 	LLMChatParameters  map[string]any           `json:"llm_chat_parameters"`
 	LLMStripPrefixes   []string                 `json:"llm_strip_prefixes"`
 	LLMTTSMarkup       bool                     `json:"llm_tts_markup"`
+	LLMFallback        llmFallbackConfig        `json:"llm_fallback"`
 	HomeWarmArea       string                   `json:"home_warm_area"`
 	ListenAfterReply   bool                     `json:"listen_after_reply"`
 	Routing            bridge.RoutingConfig     `json:"routing"`
@@ -206,6 +207,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	}
 	if cfg.LLMBaseURL != "" && !validEndpoint(cfg.LLMBaseURL, "http", "https") {
 		return cfg, errors.New("invalid LLM URL")
+	}
+	if err := cfg.LLMFallback.validate(); err != nil {
+		return cfg, err
 	}
 	if cfg.Mode == "hybrid" {
 		if cfg.LLMBaseURL == "" || (!modelOptional && cfg.LLMModel == "") {
