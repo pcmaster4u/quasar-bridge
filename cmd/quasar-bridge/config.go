@@ -33,34 +33,35 @@ type diagnosticsConfig struct {
 }
 
 type config struct {
-	Claim              claim.Config         `json:"claim"`
-	Assist             assist.Config        `json:"assist"`
-	AirPlay            airPlayConfig        `json:"airplay"`
-	Diagnostics        diagnosticsConfig    `json:"diagnostics"`
-	DialogueContext    dialogue.Config      `json:"dialogue_context"`
-	LocalProgress      progressConfig       `json:"local_progress"`
-	AssistantTools     assistant.Config     `json:"assistant_tools"`
-	ConversationLog    journal.Config       `json:"conversation_log"`
-	Listen             string               `json:"listen"`
-	Upstream           string               `json:"upstream"`
-	TLSCert            string               `json:"tls_cert"`
-	TLSKey             string               `json:"tls_key"`
-	AllowedIPs         []string             `json:"allowed_ips"`
-	Mode               string               `json:"mode"`
-	LLMBaseURL         string               `json:"llm_base_url"`
-	LLMSystemPrompt    string               `json:"llm_system_prompt,omitempty"`
-	LLMModel           string               `json:"llm_model"`
-	LLMAPI             string               `json:"llm_api"`
-	LLMChatGPTAuthFile string               `json:"llm_chatgpt_auth_file"`
-	LLMReasoningEffort string               `json:"llm_reasoning_effort"`
-	LLMMaxOutputTokens int                  `json:"llm_max_output_tokens"`
-	LLMHostedTools     []string             `json:"llm_hosted_tools"`
-	LLMChatParameters  map[string]any       `json:"llm_chat_parameters"`
-	LLMStripPrefixes   []string             `json:"llm_strip_prefixes"`
-	LLMTTSMarkup       bool                 `json:"llm_tts_markup"`
-	HomeWarmArea       string               `json:"home_warm_area"`
-	ListenAfterReply   bool                 `json:"listen_after_reply"`
-	Routing            bridge.RoutingConfig `json:"routing"`
+	Claim              claim.Config             `json:"claim"`
+	Assist             assist.Config            `json:"assist"`
+	AirPlay            airPlayConfig            `json:"airplay"`
+	Diagnostics        diagnosticsConfig        `json:"diagnostics"`
+	DialogueContext    dialogue.Config          `json:"dialogue_context"`
+	LocalProgress      progressConfig           `json:"local_progress"`
+	HomeSnapshot       assistant.SnapshotConfig `json:"home_snapshot"`
+	AssistantTools     assistant.Config         `json:"assistant_tools"`
+	ConversationLog    journal.Config           `json:"conversation_log"`
+	Listen             string                   `json:"listen"`
+	Upstream           string                   `json:"upstream"`
+	TLSCert            string                   `json:"tls_cert"`
+	TLSKey             string                   `json:"tls_key"`
+	AllowedIPs         []string                 `json:"allowed_ips"`
+	Mode               string                   `json:"mode"`
+	LLMBaseURL         string                   `json:"llm_base_url"`
+	LLMSystemPrompt    string                   `json:"llm_system_prompt,omitempty"`
+	LLMModel           string                   `json:"llm_model"`
+	LLMAPI             string                   `json:"llm_api"`
+	LLMChatGPTAuthFile string                   `json:"llm_chatgpt_auth_file"`
+	LLMReasoningEffort string                   `json:"llm_reasoning_effort"`
+	LLMMaxOutputTokens int                      `json:"llm_max_output_tokens"`
+	LLMHostedTools     []string                 `json:"llm_hosted_tools"`
+	LLMChatParameters  map[string]any           `json:"llm_chat_parameters"`
+	LLMStripPrefixes   []string                 `json:"llm_strip_prefixes"`
+	LLMTTSMarkup       bool                     `json:"llm_tts_markup"`
+	HomeWarmArea       string                   `json:"home_warm_area"`
+	ListenAfterReply   bool                     `json:"listen_after_reply"`
+	Routing            bridge.RoutingConfig     `json:"routing"`
 }
 
 func readConfig(path string) (config, error) {
@@ -78,7 +79,7 @@ func readConfigForCommand(path string, modelOptional bool) (config, error) {
 }
 
 func parseConfig(raw []byte, modelOptional bool) (config, error) {
-	cfg := config{Diagnostics: diagnosticsConfig{Port: 2704}, DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000, WatchdogMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true, LLMStripPrefixes: bridge.DefaultStripPrefixes(), LLMTTSMarkup: true}
+	cfg := config{Diagnostics: diagnosticsConfig{Port: 2704}, DialogueContext: dialogue.DefaultConfig(), Routing: bridge.DefaultRoutingConfig(), ConversationLog: journal.DefaultConfig(), HomeSnapshot: assistant.DefaultSnapshotConfig(), AssistantTools: assistant.DefaultConfig(), LocalProgress: progressConfig{AfterMS: 2000, IntervalMS: 4000, WatchdogMS: 4000}, LLMAPI: "chat_completions", LLMMaxOutputTokens: 4096, ListenAfterReply: true, LLMStripPrefixes: bridge.DefaultStripPrefixes(), LLMTTSMarkup: true}
 	if json.Unmarshal(raw, &cfg, json.RejectUnknownMembers(true)) != nil {
 		return cfg, errors.New("invalid configuration JSON")
 	}
@@ -228,6 +229,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		return cfg, err
 	}
 	if err := cfg.Claim.Validate(); err != nil {
+		return cfg, err
+	}
+	if err := cfg.HomeSnapshot.Validate(cfg.AssistantTools); err != nil {
 		return cfg, err
 	}
 	if err := cfg.AssistantTools.Validate(); err != nil {

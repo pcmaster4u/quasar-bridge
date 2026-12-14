@@ -395,6 +395,9 @@ WebSocket, native-протокол и маршруты; `internal/assistant`, `i
 `internal/assist` отвечает через Assist HA ([настройка](docs/next/assist.md));
 `internal/home` содержит HA MCP-клиент и планировщик;
 `internal/assistant` выполняет LLM-инструменты, `internal/dialogue` хранит контекст.
+`internal/assistant/snapshot.go` обновляет снимок дома через MCP;
+`internal/latency` собирает этапы задержки локального ответа без текстов
+([настройка и ограничения](docs/next/fast-handoff.md)).
 
 - [Подробное руководство](https://github.com/skrashevich/quasar-bridge/wiki): запуск на отдельном сервере,
   сборка из исходников, все настройки и диагностика.

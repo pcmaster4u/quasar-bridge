@@ -70,6 +70,7 @@ var voiceSettings = []voiceSetting{
 	{"assistant_tools.updates", "Логическое: инструменты проверки и установки обновлений.", "", true},
 	{"assistant_tools.play_sound", "Логическое: инструменты воспроизведения звука.", "", true},
 	{"assistant_tools.timezone", "Строка: часовой пояс IANA, например Europe/Moscow или UTC.", "", true},
+	{"assistant_tools.question_max_rounds", "Максимум раундов инструментов для вопросов: целое число 1..5, ограничен max_rounds.", "", true},
 	{"assistant_tools.max_rounds", "Максимум раундов инструментов: целое число 1..5.", "", true},
 	{"assistant_tools.max_calls", "Максимум вызовов инструментов: целое число 1..10.", "", true},
 	{"assistant_tools.web_timeout_ms", "Тайм-аут веб-чтения в миллисекундах: целое число 100..20000.", "", true},

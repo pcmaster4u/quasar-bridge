@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"quasarbridge/internal/latency"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,15 @@ type rpcResponse struct {
 }
 
 func (c *MCP) Call(ctx context.Context, name string, args map[string]any) (jsontext.Value, error) {
+	start := time.Now()
+	defer func() {
+		safe := "unknown"
+		switch name {
+		case "ha_search", "ha_get_state", "ha_call_service", "ha_eval_template", "ha_get_overview", "ha_get_domain_guide", "ha_get_entity_exposure":
+			safe = name
+		}
+		latency.Tool(ctx, safe, time.Since(start))
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	c.mu.Lock()

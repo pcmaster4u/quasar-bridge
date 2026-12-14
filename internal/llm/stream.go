@@ -15,7 +15,8 @@ const maxStreamBytes = 2 << 20
 
 // readResponseStream releases output only after the terminal response. Some
 // providers omit its output array, so retain completed items, never deltas.
-func readResponseStream(body io.Reader) ([]byte, error) {
+func readResponseStream(body io.Reader) ([]byte, error) { return readResponseStreamObserved(body, nil) }
+func readResponseStreamObserved(body io.Reader, firstText func()) ([]byte, error) {
 	limited := &io.LimitedReader{R: body, N: maxStreamBytes + 1}
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 4096), maxStreamBytes+1)
@@ -33,6 +34,7 @@ func readResponseStream(body io.Reader) ([]byte, error) {
 		}
 		var event struct {
 			Type        string         `json:"type"`
+			Delta       string         `json:"delta"`
 			Response    jsontext.Value `json:"response"`
 			OutputIndex *int           `json:"output_index"`
 			Item        jsontext.Value `json:"item"`
@@ -41,6 +43,12 @@ func readResponseStream(body io.Reader) ([]byte, error) {
 			return nil, errors.New("invalid LLM response stream")
 		}
 		switch event.Type {
+		case "response.output_text.delta":
+			if event.Delta != "" && firstText != nil {
+				firstText()
+				firstText = nil
+			}
+			return nil, nil
 		case "response.output_item.done":
 			var item struct {
 				Type string `json:"type"`

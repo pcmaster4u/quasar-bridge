@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"quasarbridge/internal/latency"
 	"regexp"
 	"strings"
 	"time"
@@ -124,6 +125,10 @@ func (c *Client) chat(ctx context.Context, messages []Message, structured bool, 
 	if err := ValidateChatParameters(c.ChatParameters); err != nil {
 		return Message{}, err
 	}
+	latency.Mark(ctx, "model_start")
+	if structured {
+		ctx = latency.WithoutChunks(ctx)
+	}
 	var m Message
 	var err error
 	switch c.API {
@@ -141,6 +146,9 @@ func (c *Client) chat(ctx context.Context, messages []Message, structured bool, 
 		return Message{}, err
 	}
 	if !structured && len(m.ToolCalls) == 0 {
+		if m.Content != "" {
+			latency.Mark(ctx, "first_chunk")
+		}
 		if err := ValidateAnswer(m.Content); err != nil {
 			return Message{}, err
 		}
@@ -265,7 +273,7 @@ func (c *Client) post(ctx context.Context, path string, request any) ([]byte, er
 		return nil, llmHTTPError(resp)
 	}
 	if c.API == "chatgpt" {
-		data, err := readResponseStream(resp.Body)
+		data, err := readResponseStreamObserved(resp.Body, func() { latency.Mark(ctx, "first_chunk") })
 		if err != nil && ctx.Err() != nil {
 			return nil, fmt.Errorf("LLM transport: %w", ctx.Err())
 		}

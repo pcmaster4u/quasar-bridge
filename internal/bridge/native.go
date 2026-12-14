@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"quasarbridge/internal/dialogue"
+	"quasarbridge/internal/latency"
 	"quasarbridge/internal/reply"
 	"quasarbridge/internal/sound"
 	"quasarbridge/internal/wire"
@@ -186,6 +187,7 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 		if tag := req.GetEventSource().GetId(); e.GetVoiceInput() != nil && tag != "" {
 			pctx = context.WithValue(pctx, wakewordTagKey{}, tag)
 		}
+		pctx = latency.WithTrace(pctx, requestTag(id))
 		pctx = reply.WithPolicy(pctx)
 		playerState := nativePlaybackState(req)
 		pctx = sound.WithPlaybackState(pctx, playerState)
@@ -196,6 +198,9 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 		})
 		p.header = proto.Clone(e.GetHeader()).(*header.TEventHeader)
 		p.isText = f.Kind() == "TextInput"
+		if p.isText {
+			latency.Start(p.ctx)
+		}
 		p.input = append([]byte{}, data...)
 		p.gated = !p.isText || n.GateText
 
@@ -464,6 +469,9 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		}
 		if e.GetTtsSpeak() != nil {
 			// Before the header is rewritten: it still names the synthesis.
+			if !slices.Contains(p.progressAttempts, e.GetHeader().GetRefMessageId()) && !slices.Contains(p.progressAttempts, e.GetHeader().GetSubRequestRef().GetMessageId()) && !slices.Contains(p.progressAttempts, e.GetHeader().GetSubRequestRef().GetRequestId()) {
+				latency.Mark(p.ctx, "speech_start")
+			}
 			n.acceptProgressLocked(p, e.GetHeader())
 		}
 		e.Header.RefMessageId = p.id
@@ -514,6 +522,8 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 	if replaceable {
 		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusalAnswer(text, p.text) {
 			p.local = true
+			latency.Activate(p.ctx)
+			latency.Mark(p.ctx, "fallback_start")
 			if n.OnRoute != nil {
 				n.OnRoute(p.id, "llm")
 			}
@@ -564,6 +574,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			slog.Info("native_asr_aggregate", "request", requestTag(p.id), "end_of_utt", asr.GetEndOfUtt(), "aggregate_present", true, "aggregate_final", aggregate.GetIsFinal(), "aggregate_index", aggregate.GetIndex(), "aggregate_text_bytes", len(aggregate.GetRecognizedText()))
 		}
 		if asr.GetEndOfUtt() {
+			latency.Start(p.ctx)
 			p.final = true
 			slog.Info("native_asr_final", "request", requestTag(p.id), "hypotheses", len(asr.GetRecognition()), "code", asr.GetResponseCode().String(), "aggregate_present", aggregate != nil, "aggregate_final", aggregate.GetIsFinal(), "aggregate_index", aggregate.GetIndex(), "aggregate_text_bytes", len(aggregate.GetRecognizedText()))
 		}
@@ -633,12 +644,16 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 		if n.resolver != nil && strings.TrimSpace(text) != "" {
 			if routed, ok := n.resolver.(RoutedResolver); ok {
 				decision := routed.Decide(p.ctx, text)
+				latency.Mark(p.ctx, "route_decision")
 				n.mu.Lock()
 				p.listenOnStreamStart = decision.Source == "dialogue_retry"
 				n.mu.Unlock()
 				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "source", decision.Source)
 				if !n.claimLocal(p, text, decision.Route) {
 					return
+				}
+				if decision.Route != "yandex" {
+					latency.Activate(p.ctx)
 				}
 				stop := func() {}
 				if decision.Route != "yandex" && n.ProgressAfter > 0 {
@@ -733,6 +748,8 @@ func (n *Native) sendCancel(ctx context.Context, id string) error {
 	return n.up(ctx, websocket.MessageBinary, b)
 }
 func (n *Native) reply(p *nativeRequest, result Resolution) error {
+	latency.Activate(p.ctx)
+	latency.Mark(p.ctx, "answer_ready")
 	text := result.Answer
 	voice := text
 	speech := cmp.Or(result.speech, text)
