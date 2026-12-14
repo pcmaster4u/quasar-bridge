@@ -31,6 +31,8 @@ type Agent struct {
 	SystemPrompt        string
 	Client              Chatter
 	Fallback            *Agent
+	PrimaryTimeout      time.Duration
+	FallbackTimeout     time.Duration
 	Tools               Toolset
 	MaxRounds, MaxCalls int
 	QuestionMaxRounds   int
@@ -57,8 +59,6 @@ func (a *Agent) completeOnce(ctx context.Context, messages []llm.Message, struct
 	if structured {
 		return "", errors.New("assistant tools do not support structured planning")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 65*time.Second)
-	defer cancel()
 	// A request's MCP sessions and capabilities must not mutate the shared Agent.
 	local := *a
 	a = &local

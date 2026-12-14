@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -11,26 +12,36 @@ import (
 )
 
 func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured bool, historyRead *bool) (string, error) {
+	// Classify only the last user turn. Commands keep the existing agent budget.
+	question := false
+	if a.Fallback != nil && !structured {
+		for i := len(messages) - 1; i >= 0; i-- {
+			if messages[i].Role == "user" {
+				question = InformationalQuestion(messages[i].Content)
+				break
+			}
+		}
+	}
+	primaryTimeout := 65 * time.Second
+	if question {
+		primaryTimeout = cmp.Or(a.PrimaryTimeout, 10*time.Second)
+	}
 	start := time.Now()
 	ctx, calls := withToolRecorder(ctx)
-	answer, err := a.completeOnce(ctx, messages, structured, historyRead)
-	primaryMS := time.Since(start).Milliseconds()
-	if a.Fallback == nil || structured || ctx.Err() != nil || *historyRead {
-		return answer, err
+	primaryCtx, cancelPrimary := context.WithTimeout(ctx, primaryTimeout)
+	answer, err := a.completeOnce(primaryCtx, messages, structured, historyRead)
+	if question && errors.Is(primaryCtx.Err(), context.DeadlineExceeded) {
+		answer, err = "", context.DeadlineExceeded
 	}
-	// Never retry commands with another model: repeating a modifying tool call
-	// could execute the user's action twice. Classify only the last user turn.
-	question := false
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" {
-			question = InformationalQuestion(messages[i].Content)
-			break
-		}
+	cancelPrimary()
+	primaryMS := time.Since(start).Milliseconds()
+	if !question || ctx.Err() != nil || *historyRead {
+		return answer, err
 	}
 	// The primary may have run a state-changing tool before failing. Repeating it
 	// through another model would do the action twice, so any call outside the
 	// read-only set (the question toolset or built-in readers) blocks the fallback.
-	if !question || errors.Is(err, context.Canceled) || !calls.onlyReadOnly() {
+	if errors.Is(err, context.Canceled) || !calls.onlyReadOnly() {
 		return answer, err
 	}
 	reason := ""
@@ -52,7 +63,12 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 	slog.Info("llm_fallback", attrs...)
 	start = time.Now()
 	private := false
-	fallbackAnswer, fallbackErr := a.Fallback.completeOnce(ctx, messages, false, &private)
+	fallbackCtx, cancelFallback := context.WithTimeout(ctx, cmp.Or(a.FallbackTimeout, 15*time.Second))
+	defer cancelFallback()
+	fallbackAnswer, fallbackErr := a.Fallback.completeOnce(fallbackCtx, messages, false, &private)
+	if fallbackCtx.Err() != nil {
+		fallbackErr = fallbackCtx.Err()
+	}
 	// Preserve the dialogue privacy barrier even if the fallback later fails.
 	*historyRead = *historyRead || private
 	// still_no_data counts questions neither model could answer.

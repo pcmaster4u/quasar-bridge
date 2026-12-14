@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"quasarbridge/internal/llm"
 )
@@ -175,4 +177,92 @@ func (f *fakeMutatingTools) Definitions() []llm.Tool {
 func (f *fakeMutatingTools) Call(context.Context, string, string) (any, error) {
 	f.calls++
 	return map[string]string{"ok": "1"}, nil
+}
+
+func TestFallbackQuestionDeadlines(t *testing.T) {
+	for _, tc := range []struct {
+		name, question    string
+		primary, fallback time.Duration
+		fallbackWait      time.Duration
+		want              string
+		wantErr           error
+		wantFallback      bool
+	}{
+		{"defaults", "Кто дома?", 0, 0, time.Second, "Запасной ответ", nil, true},
+		{"fallback expires", "Кто дома?", 2 * time.Second, 3 * time.Second, 4 * time.Second, "", context.DeadlineExceeded, true},
+		{"command retains budget", "Включи свет", time.Second, time.Second, 0, "Готово", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fallbackCalled := false
+				primary := &Agent{Tools: &privacyTools{}, PrimaryTimeout: tc.primary, FallbackTimeout: tc.fallback}
+				primary.Client = chatFunc(func(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+					deadline, ok := ctx.Deadline()
+					wantBudget := tc.primary
+					if wantBudget == 0 {
+						wantBudget = 10 * time.Second
+					}
+					if !tc.wantFallback {
+						wantBudget = 65 * time.Second
+					}
+					if !ok || time.Until(deadline) != wantBudget {
+						t.Fatalf("primary budget = %v, want %v", time.Until(deadline), wantBudget)
+					}
+					if !tc.wantFallback {
+						time.Sleep(2 * time.Second)
+						return llm.Message{Content: "Готово"}, ctx.Err()
+					}
+					<-ctx.Done()
+					return llm.Message{}, ctx.Err()
+				})
+				primary.Fallback = &Agent{Tools: primary.Tools, Client: chatFunc(func(ctx context.Context, _ []llm.Message, _ []llm.Tool) (llm.Message, error) {
+					fallbackCalled = true
+					deadline, ok := ctx.Deadline()
+					wantBudget := tc.fallback
+					if wantBudget == 0 {
+						wantBudget = 15 * time.Second
+					}
+					if !ok || time.Until(deadline) != wantBudget {
+						t.Fatalf("fallback budget = %v, want %v", time.Until(deadline), wantBudget)
+					}
+					select {
+					case <-time.After(tc.fallbackWait):
+						return llm.Message{Content: "Запасной ответ"}, nil
+					case <-ctx.Done():
+						return llm.Message{}, ctx.Err()
+					}
+				})}
+				got, err := primary.Complete(t.Context(), []llm.Message{{Role: "user", Content: tc.question}}, false)
+				if got != tc.want || !errors.Is(err, tc.wantErr) || fallbackCalled != tc.wantFallback {
+					t.Fatalf("answer=%q err=%v fallback=%v", got, err, fallbackCalled)
+				}
+			})
+		})
+	}
+}
+
+func TestFallbackTimeoutRespectsToolRecorder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tools := &fakeMutatingTools{}
+		a := Agent{
+			Tools: tools, MaxRounds: 2, MaxCalls: 2, PrimaryTimeout: time.Second,
+			Client: chatFunc(func(ctx context.Context, m []llm.Message, _ []llm.Tool) (llm.Message, error) {
+				if m[len(m)-1].Role == "tool" {
+					<-ctx.Done()
+					return llm.Message{}, ctx.Err()
+				}
+				return llm.Message{ToolCalls: []llm.ToolCall{{
+					ID: "x", Type: "function", Function: llm.FunctionCall{Name: "add_to_list", Arguments: "{}"},
+				}}}, nil
+			}),
+			Fallback: &Agent{Tools: tools, Client: chatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+				t.Fatal("called fallback after a mutating tool")
+				return llm.Message{}, nil
+			})},
+		}
+		_, err := a.Complete(t.Context(), []llm.Message{{Role: "user", Content: "Есть ли молоко?"}}, false)
+		if !errors.Is(err, context.DeadlineExceeded) || tools.calls != 1 {
+			t.Fatalf("error=%v, tool calls=%d", err, tools.calls)
+		}
+	})
 }

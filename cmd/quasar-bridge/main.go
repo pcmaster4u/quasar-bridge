@@ -280,6 +280,8 @@ func main() {
 			fallback.Client = fb
 			fallback.Fallback = nil
 			primary.Fallback = &fallback
+			primary.PrimaryTimeout = time.Duration(cfg.LLMFallback.PrimaryTimeoutMS) * time.Millisecond
+			primary.FallbackTimeout = time.Duration(cfg.LLMFallback.FallbackTimeoutMS) * time.Millisecond
 		}
 		engine.Assistant = primary
 	}

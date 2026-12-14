@@ -8,6 +8,8 @@
     "base_url": "https://api.anthropic.com/v1",
     "model": "claude-sonnet-5-5",
     "api_key_env": "QUASAR_LLM_FALLBACK_API_KEY",
+    "primary_timeout_ms": 10000,
+    "fallback_timeout_ms": 15000,
     "chat_parameters": {"chat_template_kwargs": null, "temperature": null}
   }
 }
@@ -47,3 +49,5 @@ grep llm_fallback service.log | grep -v llm_fallback_done | wc -l
 # Успешность и длительность запасных запросов:
 grep llm_fallback_done service.log
 ```
+
+Для информационных вопросов `primary_timeout_ms` задаёт срок основной модели (по умолчанию 10000), а `fallback_timeout_ms` задаёт срок запасной (по умолчанию 15000). Ноль использует значение по умолчанию. Команды сохраняют прежний срок.
