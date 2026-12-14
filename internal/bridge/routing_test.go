@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestRoutingValidationAndCallerMutation(t *testing.T) {
 		func(c *RoutingConfig) { c.Rules[1].Name = c.Rules[0].Name },
 		func(c *RoutingConfig) { c.DefaultRoute = "bad" },
 		func(c *RoutingConfig) { c.Classifier.TimeoutMS = 0 },
-		func(c *RoutingConfig) { c.Refusal.Prefixes = nil },
+		func(c *RoutingConfig) { c.Refusal.Prefixes = []string{""} },
 	} {
 		cfg := DefaultRoutingConfig()
 		mutate(&cfg)
@@ -116,23 +117,26 @@ func TestConfigurableRefusalsAndDisabledRules(t *testing.T) {
 	cfg.Rules[0].Disabled = true
 	cfg.DefaultRoute = "yandex"
 	cfg.Rules = cfg.Rules[:1]
-	cfg.Refusal.Prefixes = []string{"нужна помощь"}
+	cfg.Refusal.Prefixes = []string{"нужна помощь", " Я  НЕ ЗНАЮ "}
 	cfg.Refusal.ContainsAny = []string{"повторите"}
 	e := &Engine{}
 	if err := e.SetRouting(cfg); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Count(strings.Join(e.policy().refusalPrefixes, "|"), "|я не знаю|") != 1 {
+		t.Fatal("refusal prefix was not deduplicated")
+	}
 	if e.Decide(t.Context(), "включи свет").Route != "yandex" {
 		t.Fatal("disabled rule matched")
 	}
-	if !e.IsRefusal("Нужна   помощь, повторите") || e.IsRefusal("Я не знаю") {
+	if !e.IsRefusal("Нужна   помощь, повторите") || !e.IsRefusal("Я не знаю") {
 		t.Fatal("custom refusal matcher ignored")
 	}
 	cfg.Refusal.Enabled = false
 	if err := e.SetRouting(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if e.IsRefusal("нужна помощь повторите") {
+	if e.IsRefusal("нужна помощь повторите") || e.IsRefusal("Я не знаю") {
 		t.Fatal("refusal matcher not disabled")
 	}
 }

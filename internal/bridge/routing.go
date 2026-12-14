@@ -231,16 +231,18 @@ func CompileRouting(cfg RoutingConfig) (*RoutingPolicy, error) {
 			p.rules = append(p.rules, r)
 		}
 	}
+	defaults := defaultRefusalConfig()
 	var err error
-	if p.refusalPrefixes, err = foldTerms(cfg.Refusal.Prefixes, true); err != nil {
+	if p.refusalPrefixes, err = foldTerms(append(defaults.Prefixes, cfg.Refusal.Prefixes...), true); err != nil {
 		return nil, errors.New("invalid refusal prefixes")
 	}
-	if p.refusalPhrases, err = foldTerms(cfg.Refusal.ContainsAny, true); err != nil {
+	if p.refusalPhrases, err = foldTerms(append(defaults.ContainsAny, cfg.Refusal.ContainsAny...), true); err != nil {
 		return nil, errors.New("invalid refusal contains_any")
 	}
-	if p.refusalEnabled && (len(p.refusalPrefixes) == 0 || len(p.refusalPhrases) == 0) {
-		return nil, errors.New("enabled refusal matcher requires prefixes and contains_any")
-	}
+	slices.Sort(p.refusalPrefixes)
+	p.refusalPrefixes = slices.Compact(p.refusalPrefixes)
+	slices.Sort(p.refusalPhrases)
+	p.refusalPhrases = slices.Compact(p.refusalPhrases)
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, errors.New("cannot encode routing configuration")

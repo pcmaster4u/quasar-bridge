@@ -253,3 +253,25 @@ func TestMCPExampleAndUnknownConfiguration(t *testing.T) {
 		t.Fatal("unknown MCP option accepted")
 	}
 }
+
+func TestReadConfigRefusalTermsExtendDefaults(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		flag := "true"
+		if !enabled {
+			flag = "false"
+		}
+		cfg, err := readConfig(configFile(t, `{"routing":{"refusal":{"enabled":`+flag+`,"prefixes":["повтори запрос"],"contains_any":["повтори запрос"]}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &bridge.Engine{}
+		if err := e.SetRouting(cfg.Routing); err != nil {
+			t.Fatal(err)
+		}
+		for _, answer := range []string{"Повтори запрос", "Этого я не знаю."} {
+			if e.IsRefusal(answer) != enabled {
+				t.Errorf("answer %q, enabled = %v", answer, enabled)
+			}
+		}
+	}
+}
