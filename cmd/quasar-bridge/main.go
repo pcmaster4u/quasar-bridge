@@ -265,6 +265,9 @@ func main() {
 		}
 		tools := &assistant.Tools{Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
+		if *query != "" {
+			snapshot.Prime(ctx)
+		}
 		go snapshot.Run(ctx)
 		engine.Assistant = &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
 	}

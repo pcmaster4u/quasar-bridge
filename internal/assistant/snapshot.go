@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -129,13 +130,22 @@ func snapshotResult(raw []byte) (string, bool) {
 		return "", false
 	}
 	var result struct {
-		Success *bool  `json:"success"`
-		Result  string `json:"result"`
+		Success *bool           `json:"success"`
+		Result  jsontext.Value `json:"result"`
 	}
-	if json.Unmarshal(raw, &result) != nil || result.Success != nil && !*result.Success || result.Result == "" {
+	if json.Unmarshal(raw, &result) != nil || result.Success != nil && !*result.Success || len(result.Result) == 0 {
 		return "", false
 	}
-	return result.Result, true
+	// HA parses a JSON template result into a native list, so ha-mcp returns it as
+	// a JSON array; a plain string result is also accepted.
+	var text string
+	if json.Unmarshal(result.Result, &text) == nil {
+		return text, text != ""
+	}
+	if result.Result[0] == '[' {
+		return string(result.Result), true
+	}
+	return "", false
 }
 func (s *Snapshot) Run(ctx context.Context) {
 	if !s.config.Enabled {
@@ -155,6 +165,14 @@ func (s *Snapshot) Run(ctx context.Context) {
 		}
 	}
 }
+// Prime fetches the snapshot once, synchronously. Used before one-shot -query runs,
+// which would otherwise race the background refresh and measure a cold cache.
+func (s *Snapshot) Prime(ctx context.Context) {
+	if s.config.Enabled {
+		s.refresh(ctx)
+	}
+}
+
 func (s *Snapshot) refresh(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
