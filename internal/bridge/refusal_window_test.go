@@ -1,0 +1,239 @@
+package bridge
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	directives "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/directives"
+	request "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_request"
+	response "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/alice_response"
+	header "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/common/event_header"
+	tts "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/events/tts_speak"
+	server "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
+	"quasarbridge/internal/wire"
+)
+
+func TestRefusalRealPhrases(t *testing.T) {
+	for _, text := range []string{"Да правда не в курсе…", "Не нашла подходящих устройств", "Не знаю…", "Не знаю, сколько…", "Понятия не имею", "Я затрудняюсь ответить", "Я не нашла подходящих устройств", "Нет данных", "Нет доступа", "У меня нет доступа к данным", "Не могу ответить"} {
+		if !IsRefusal(text) {
+			t.Errorf("missed %q", text)
+		}
+	}
+	for _, text := range []string{"Сейчас +12…", "Температура воды 21 градус", "Устройство недоступно", "Устройство не умеет это делать", "Не могу выполнить: устройство недоступно", "Не знающее усталости устройство", "Сейчас не знаю, но температура воды 21 градус"} {
+		if IsRefusal(text) {
+			t.Errorf("false refusal %q", text)
+		}
+	}
+	if builtInRouting.refusalAnswer("Не знаю", "повтори фразу не знаю") {
+		t.Fatal("question marker reused")
+	}
+	if !builtInRouting.refusalAnswer("Не в курсе", "повтори фразу не знаю") {
+		t.Fatal("unrelated refusal excluded")
+	}
+}
+
+func TestRefusalWindowBounds(t *testing.T) {
+	for _, chunks := range [][]string{{"Да правда не ", "в курсе…"}, {"Не зна", "ю, сколько…"}, {"Не нашла подходящих ", "устройств"}, {"Не зна", "Не знаю…"}} {
+		var w refusalWindow
+		var text string
+		for _, chunk := range chunks {
+			text = w.append(chunk)
+		}
+		if !IsRefusal(text) {
+			t.Errorf("missed chunks %q", chunks)
+		}
+	}
+	for _, first := range []string{"Температура воды 21 градус.", strings.Repeat("а", refusalWindowRunes), "Сейчас +12…"} {
+		var w refusalWindow
+		w.append(first)
+		if got := w.append("Не знаю"); got != "" {
+			t.Fatal("window reopened")
+		}
+		if len([]rune(w.text)) > refusalWindowRunes {
+			t.Fatal("unbounded window")
+		}
+	}
+}
+
+func refusalTestNative(t *testing.T, resolver Resolver) (*Native, *nativeRequest, chan wire.Frame, chan wire.Frame) {
+	t.Helper()
+	up, down := make(chan wire.Frame, 64), make(chan wire.Frame, 64)
+	n := NewNative(t.Context(), func(ctx context.Context, _ websocket.MessageType, b []byte) error {
+		select {
+		case up <- wire.Decode(b, wire.ClientToServer):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}, func(ctx context.Context, _ websocket.MessageType, b []byte) error {
+		select {
+		case down <- wire.Decode(b, wire.ServerToClient):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}, resolver)
+	ctx, cancel := context.WithCancel(n.ctx)
+	p := &nativeRequest{id: "refusal-test", request: &request.TAliceRequestProto{}, header: &header.TEventHeader{}, ctx: ctx, cancel: cancel, cloud: true, started: true, text: "test", expires: time.NewTimer(time.Hour)}
+	n.requests[p.id] = p
+	t.Cleanup(n.Close)
+	return n, p, up, down
+}
+
+func TestRefusalSafetyAcrossChunks(t *testing.T) {
+	for _, kind := range []string{"tts", "directive"} {
+		t.Run(kind, func(t *testing.T) {
+			n, p, up, down := refusalTestNative(t, fallbackResolver{})
+			first := deferredChunk(p.id, "Не зна")
+			if kind == "tts" {
+				first = aa(&server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{Header: &header.TEventHeader{RefMessageId: p.id, StreamId: new(int64(91))}, Event: &server.TServerMessage_TEvent_TtsSpeak{TtsSpeak: &tts.TTtsSpeak{Format: "audio/opus"}}}}})
+			} else {
+				f := wire.Decode(first, wire.ServerToClient)
+				f.Server.GetEvent().GetDeferredAliceResponse().GetBaseResponse().Directives = []*directives.TDirective{{Type: "client_action", Name: "device_action"}}
+				var err error
+				first, err = f.Marshal()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, b := range [][]byte{first, deferredChunk(p.id, "Не знаю…")} {
+				if err := n.Server(t.Context(), websocket.MessageBinary, b); err != nil {
+					t.Fatal(err)
+				}
+				if got := <-down; string(got.Raw) != string(b) {
+					t.Fatal("protected response changed")
+				}
+			}
+			n.mu.Lock()
+			local := p.local
+			n.mu.Unlock()
+			if local || len(up) != 0 {
+				t.Fatal("unsafe fallback")
+			}
+		})
+	}
+}
+
+type heldFallback struct{ release <-chan struct{} }
+
+func (heldFallback) Resolve(context.Context, string) (Resolution, error) {
+	return Resolution{Route: "yandex"}, nil
+}
+func (h heldFallback) Fallback(ctx context.Context, _ string) (Resolution, error) {
+	select {
+	case <-h.release:
+		return Resolution{Route: "llm", Answer: "Готовый ответ"}, nil
+	case <-ctx.Done():
+		return Resolution{}, ctx.Err()
+	}
+}
+
+func TestCrossChunkRefusalStartsProgressBeforeFallbackCompletes(t *testing.T) {
+	release := make(chan struct{})
+	n, p, up, down := refusalTestNative(t, heldFallback{release})
+	n.ProgressAfter = time.Hour
+	n.ProgressInterval = time.Hour
+	for _, text := range []string{"Да правда не ", "в курсе…"} {
+		if err := n.Server(t.Context(), websocket.MessageBinary, deferredChunk(p.id, text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	canceled := false
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case f := <-up:
+			if f.Kind() == "CancelRequest" {
+				canceled = true
+			}
+			if f.Kind() == "TtsGenerate" {
+				if !canceled {
+					t.Fatal("cloud was not canceled before progress")
+				}
+				feedSpeech(t, n, f.Client.GetEvent().GetHeader().GetMessageId(), 72, false)
+				close(release)
+				for {
+					select {
+					case f := <-down:
+						if r := f.Server.GetEvent().GetDeferredAliceResponse(); r != nil && r.GetIsLast() {
+							if r.GetBaseResponse().GetText() != "Готовый ответ" {
+								t.Fatal("wrong final")
+							}
+							return
+						}
+					case <-deadline:
+						t.Fatal("no final")
+					}
+				}
+			}
+		case <-deadline:
+			t.Fatal("fallback did not immediately start progress")
+		}
+	}
+}
+
+func TestCrossChunkDeviceErrorIsNotRefusal(t *testing.T) {
+	n, p, _, down := refusalTestNative(t, fallbackResolver{})
+	for _, text := range []string{"Не могу выполнить, ", "устройство недоступно."} {
+		b := deferredChunk(p.id, text)
+		if err := n.Server(t.Context(), websocket.MessageBinary, b); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-down; string(got.Raw) != string(b) {
+			t.Fatal("device error replaced")
+		}
+	}
+	n.mu.Lock()
+	local := p.local
+	n.mu.Unlock()
+	if local {
+		t.Fatal("device failure routed to fallback")
+	}
+}
+
+func TestFinalRefusalChunkWithoutPunctuation(t *testing.T) {
+	n, p, _, down := refusalTestNative(t, fallbackResolver{})
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
+	b := deferredChunk(p.id, "Не нашла подходящих устройств")
+	f := wire.Decode(b, wire.ServerToClient)
+	f.Server.GetEvent().GetDeferredAliceResponse().IsLast = true
+	b, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Server(t.Context(), websocket.MessageBinary, b); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case f := <-down:
+			if r := f.Server.GetEvent().GetDeferredAliceResponse(); r != nil && r.GetIsLast() {
+				if r.GetBaseResponse().GetText() != "Ответ после отказа" {
+					t.Fatal("wrong final")
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("final chunk refusal missed")
+		}
+	}
+}
+
+func TestRefusalWindowSpansInitialAndDeferredResponse(t *testing.T) {
+	n, p, _, _ := refusalTestNative(t, nil)
+	e := &server.TServerMessage_TEvent{Event: &server.TServerMessage_TEvent_AliceResponse{AliceResponse: &response.TAliceResponseProto{Response: &response.TAliceResponseProto_TResponse{IsStreaming: true, Cards: []*response.TAliceResponseProto_TResponse_TCard{{Text: new("Не зна")}}}}}}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ready := n.refusalCandidateLocked(p, e); ready {
+		t.Fatal("incomplete opening was classified")
+	}
+	e = wire.Decode(deferredChunk(p.id, "ю…"), wire.ServerToClient).Server.GetEvent()
+	text, ready := n.refusalCandidateLocked(p, e)
+	if !ready || !n.isRefusalAnswer(text, p.text) {
+		t.Fatal("mixed response chunks lost refusal")
+	}
+}

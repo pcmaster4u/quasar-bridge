@@ -72,7 +72,7 @@ type nativeRequest struct {
 	route                           string
 	ctx                             context.Context
 	cancel                          context.CancelFunc
-	deferredSeen                    bool
+	refusal                         refusalWindow
 	started, canceled, local, cloud bool
 	continuation                    []byte
 	ttsID                           string
@@ -86,6 +86,8 @@ type nativeRequest struct {
 	audioStream                     uint32
 	audioWaiting                    bool
 	progressAudioDone               chan struct{}
+	progressReleased                bool
+	progressFailed                  bool
 	soundRequest                    *sound.Request
 	soundDirective                  *soundDirective
 	soundSealed                     bool
@@ -115,6 +117,7 @@ type Native struct {
 	// after 10 s, losing the finished answer, so the synthesis is re-sent.
 	ProgressTTSRetryAfter time.Duration
 	ProgressTTSRetries    int
+	ProgressWatchdogAfter time.Duration
 }
 
 func NewNative(ctx context.Context, up, down Sender, resolver Resolver) *Native {
@@ -388,7 +391,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 					if !p.audioWaiting {
 						p.audioWaiting = true
 						n.waitAudio(p)
-						close(p.progressAudioDone)
+						p.releaseProgressLocked()
 					}
 					n.mu.Unlock()
 					return nil
@@ -507,39 +510,19 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		n.mu.Unlock()
 		return nil
 	}
-	text, replaceable := "", false
-	if r := e.GetAliceResponse(); r != nil && p.cloud && !p.ttsStarted && canReplaceResponse(r) {
-		for _, card := range r.GetResponse().GetCards() {
-			text += card.GetText() + " "
-		}
-		if strings.TrimSpace(text) == "" {
-			text = r.GetVoiceResponse().GetOutputSpeech().GetText()
-		}
-		replaceable = true
-	} else if d := e.GetDeferredAliceResponse(); d != nil && p.cloud && !p.deferredSeen {
-		// Neural answers of the cloud arrive as a stream of deferred chunks; the
-		// first chunk already carries the opening words, enough to spot a refusal.
-		// Only that first chunk is judged: a later one is the middle of an answer.
-		if base := d.GetBaseResponse(); base != nil {
-			if text = cmp.Or(base.GetText(), deferredResponseSpeech(base)); strings.TrimSpace(text) != "" {
-				p.deferredSeen = true
-				replaceable = onlyPlaceholders(base.GetDirectives()) && !p.ttsStarted
-				slog.Info("native_deferred_first_chunk", "request", requestTag(p.id), "tts_started", p.ttsStarted, "refusal", n.isRefusal(text))
-			}
-		}
-	}
+	text, replaceable := n.refusalCandidateLocked(p, e)
 	if replaceable {
-		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusal(text) {
+		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusalAnswer(text, p.text) {
 			p.local = true
 			if n.OnRoute != nil {
 				n.OnRoute(p.id, "llm")
 			}
-			p.ttsID = newID()
-			n.tts[p.ttsID] = p
 			query := p.text
 			n.mu.Unlock()
 			n.wg.Go(func() {
+				stop := n.progressWithDelay(p, 0)
 				result, err := resolver.Fallback(p.ctx, query)
+				stop()
 				if p.ctx.Err() != nil {
 					return
 				}
@@ -551,7 +534,6 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 					n.discardSound(p)
 					result.Answer = "Сейчас не получилось получить ответ локальной модели."
 				}
-				_ = n.sendCancel(p.ctx, p.id)
 				if err := n.reply(p, result); err != nil {
 					slog.Warn("native_reply_failed", "request", requestTag(p.id))
 				}
