@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"quasarbridge/internal/claim"
-	"quasarbridge/internal/dialogue"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"quasarbridge/internal/assistant"
+	"quasarbridge/internal/claim"
+	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/llm"
 )
 
@@ -236,8 +237,16 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 	if d, ok := p.match(text, wakewordTag); ok {
 		return d
 	}
-	if len(snapshot.Messages) > 0 && (awaitingHomeReply || dialogue.IsFollowup(text)) {
-		return RouteDecision{Route: snapshot.Route, Source: "dialogue"}
+	if len(snapshot.Messages) > 0 {
+		if awaitingHomeReply {
+			return RouteDecision{Route: "home", Source: "dialogue"}
+		}
+		if dialogue.IsFollowup(text) {
+			if !assistant.InformationalQuestion(text) {
+				return RouteDecision{Route: "yandex", Source: "dialogue"}
+			}
+			return RouteDecision{Route: snapshot.Route, Source: "dialogue"}
+		}
 	}
 	if !p.classifierEnabled {
 		return RouteDecision{Route: p.defaultRoute, Source: "default"}

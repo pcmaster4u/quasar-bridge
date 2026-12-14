@@ -235,3 +235,27 @@ func TestSlowClassifierCannotUndoNewerDialogueTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestDialogueFollowupRoutesCommandToAlice(t *testing.T) {
+	for text, want := range map[string]string{
+		"А включи свет в коридоре": "yandex",
+		"А где находится Илай":     "llm",
+	} {
+		t.Run(text, func(t *testing.T) {
+			e := &Engine{LLM: completionFunc(func(context.Context, []llm.Message, bool) (string, error) {
+				return "Илай дома.", nil
+			})}
+			cfg := DefaultRoutingConfig()
+			cfg.Rules = nil
+			if err := e.SetRouting(cfg); err != nil {
+				t.Fatal(err)
+			}
+			if result, err := e.Fallback(t.Context(), "кто дома?"); err != nil || result.Route != "llm" {
+				t.Fatal(result, err)
+			}
+			if got := e.Decide(t.Context(), text); got.Route != want || got.Source != "dialogue" {
+				t.Fatalf("route = %+v, want %s from dialogue", got, want)
+			}
+		})
+	}
+}
