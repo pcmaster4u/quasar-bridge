@@ -1,0 +1,134 @@
+package assistant
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"testing"
+
+	"quasarbridge/internal/llm"
+)
+
+func TestFallbackSelection(t *testing.T) {
+	primaryErr := errors.New("primary failure")
+	fallbackErr := errors.New("fallback failure")
+	const noData = "К сожалению, у меня недостаточно данных"
+	for _, tc := range []struct {
+		name, question, answer      string
+		primaryErr, fallbackErr     error
+		structured, private, cancel bool
+		wantFallback                bool
+	}{
+		{name: "error", primaryErr: primaryErr, wantFallback: true},
+		{name: "timeout", primaryErr: fmt.Errorf("request: %w", context.DeadlineExceeded), wantFallback: true},
+		{name: "no data", answer: noData, wantFallback: true},
+		{name: "both errors", primaryErr: primaryErr, fallbackErr: fallbackErr, wantFallback: true},
+		{name: "no data then error", answer: noData, fallbackErr: fallbackErr, wantFallback: true},
+		{name: "command", question: "включи свет", primaryErr: primaryErr},
+		{name: "last turn is command", question: "открой дверь", primaryErr: primaryErr},
+		{name: "private dialogue", private: true, primaryErr: primaryErr},
+		{name: "normal answer", answer: "Вода горячая"},
+		{name: "regret alone", answer: "К сожалению, вода холодная"},
+		{name: "canceled error", primaryErr: fmt.Errorf("request: %w", context.Canceled)},
+		{name: "canceled context", primaryErr: primaryErr, cancel: true},
+		{name: "structured", structured: true, primaryErr: primaryErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			question := tc.question
+			if question == "" {
+				question = "Есть ли горячая вода?"
+			}
+			messages := []llm.Message{{Role: "user", Content: "Какая температура?"}, {Role: "assistant", Content: "Тепло"}, {Role: "user", Content: question}}
+			calls := 0
+			fb := &Agent{Tools: &privacyTools{}, Client: chatFunc(func(_ context.Context, got []llm.Message, _ []llm.Tool) (llm.Message, error) {
+				calls++
+				// Primary-generated prompts and tool results must not leak into fallback.
+				if !reflect.DeepEqual(got[1:], messages) {
+					t.Fatal("fallback did not receive original conversation")
+				}
+				return llm.Message{Content: "Запасной ответ"}, tc.fallbackErr
+			})}
+			a := &Agent{Tools: &privacyTools{}, Fallback: fb, Client: chatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+				return llm.Message{Content: tc.answer}, tc.primaryErr
+			})}
+			private := tc.private
+			got, err := a.complete(ctx, messages, tc.structured, &private)
+			want, wantErr := tc.answer, tc.primaryErr
+			if tc.cancel {
+				want, wantErr = "", context.Canceled
+			}
+			if tc.structured {
+				want = ""
+				if err == nil {
+					t.Fatal("structured request accepted")
+				}
+				wantErr = err
+			}
+			if tc.wantFallback && tc.fallbackErr == nil {
+				want, wantErr = "Запасной ответ", nil
+			}
+			wantCalls := 0
+			if tc.wantFallback {
+				wantCalls = 1
+			}
+			if got != want || !errors.Is(err, wantErr) || calls != wantCalls {
+				t.Fatalf("answer=%q err=%v calls=%d; want %q %v calls=%d", got, err, calls, want, wantErr, wantCalls)
+			}
+		})
+	}
+}
+
+func TestFallbackNoDataPhrases(t *testing.T) {
+	for _, phrase := range []string{"НЕДОСТАТОЧНО ДАННЫХ", "не удалось найти", "нет данных", "нет информации", "не нашёл", "не нашла", "нет доступа", "не могу найти", "не имею доступа"} {
+		if !fallbackNoData("Ответ: " + phrase + ".") {
+			t.Errorf("missed %q", phrase)
+		}
+	}
+	if fallbackNoData("К сожалению, свет выключен") {
+		t.Fatal("regret alone triggered fallback")
+	}
+}
+
+func TestFallbackHistoryPrivacy(t *testing.T) {
+	for _, fallbackReads := range []bool{false, true} {
+		t.Run(fmt.Sprint("fallback reads=", fallbackReads), func(t *testing.T) {
+			fbCalls := 0
+			a := Agent{Tools: &privacyTools{}, MaxCalls: 1, MaxRounds: 1}
+			reader := chatFunc(func(_ context.Context, m []llm.Message, _ []llm.Tool) (llm.Message, error) {
+				if m[len(m)-1].Role == "tool" {
+					return llm.Message{}, errors.New("failed after reading history")
+				}
+				return llm.Message{ToolCalls: []llm.ToolCall{{ID: "history", Type: "function", Function: llm.FunctionCall{Name: "search_history", Arguments: "{}"}}}}, nil
+			})
+			fb := a
+			fb.Client = chatFunc(func(ctx context.Context, m []llm.Message, defs []llm.Tool) (llm.Message, error) {
+				fbCalls++
+				if fallbackReads {
+					return reader.Chat(ctx, m, defs)
+				}
+				t.Fatal("fallback called after primary read private history")
+				return llm.Message{}, nil
+			})
+			a.Fallback = &fb
+			a.Client = reader
+			if fallbackReads {
+				a.Client = chatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Message, error) {
+					return llm.Message{}, errors.New("primary failed")
+				})
+			}
+			_, private, err := a.CompleteDialogue(t.Context(), []llm.Message{{Role: "user", Content: "Какие были разговоры?"}}, false)
+			if !private || err == nil {
+				t.Fatalf("private=%v err=%v", private, err)
+			}
+			if fallbackReads && fbCalls != 2 {
+				t.Fatalf("fallback budget was not fresh: %d calls", fbCalls)
+			}
+		})
+	}
+}

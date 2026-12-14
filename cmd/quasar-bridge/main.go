@@ -269,7 +269,19 @@ func main() {
 			snapshot.Prime(ctx)
 		}
 		go snapshot.Run(ctx)
-		engine.Assistant = &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
+		primary := &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
+		if cfg.LLMFallback.enabled() {
+			fb, err := newFallbackClient(cfg, os.Getenv)
+			if err != nil {
+				slog.Error("LLM fallback configuration rejected", "error", err)
+				os.Exit(1)
+			}
+			fallback := *primary
+			fallback.Client = fb
+			fallback.Fallback = nil
+			primary.Fallback = &fallback
+		}
+		engine.Assistant = primary
 	}
 	if err := engine.SetRouting(cfg.Routing); err != nil {
 		slog.Error("routing rejected", "error", err)

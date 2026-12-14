@@ -1,0 +1,84 @@
+package assistant
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"quasarbridge/internal/llm"
+)
+
+func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured bool, historyRead *bool) (string, error) {
+	start := time.Now()
+	answer, err := a.completeOnce(ctx, messages, structured, historyRead)
+	primaryMS := time.Since(start).Milliseconds()
+	if a.Fallback == nil || structured || ctx.Err() != nil || *historyRead {
+		return answer, err
+	}
+	// Never retry commands with another model: repeating a modifying tool call
+	// could execute the user's action twice. Classify only the last user turn.
+	question := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			question = InformationalQuestion(messages[i].Content)
+			break
+		}
+	}
+	if !question || errors.Is(err, context.Canceled) {
+		return answer, err
+	}
+	reason := ""
+	if err != nil {
+		reason = "error"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "timeout"
+		}
+	} else if fallbackNoData(answer) {
+		reason = "no_data"
+	}
+	if reason == "" {
+		return answer, err
+	}
+	attrs := []any{"reason", reason, "primary_ms", primaryMS}
+	if err != nil {
+		attrs = append(attrs, "error", err.Error())
+	}
+	slog.Info("llm_fallback", attrs...)
+	start = time.Now()
+	private := false
+	fallbackAnswer, fallbackErr := a.Fallback.completeOnce(ctx, messages, false, &private)
+	// Preserve the dialogue privacy barrier even if the fallback later fails.
+	*historyRead = *historyRead || private
+	done := []any{"reason", reason, "ok", fallbackErr == nil, "fallback_ms", time.Since(start).Milliseconds()}
+	for _, entry := range []struct {
+		key    string
+		client Chatter
+	}{{"primary_model", a.Client}, {"fallback_model", a.Fallback.Client}} {
+		if client, ok := entry.client.(*llm.Client); ok && client != nil {
+			model := client.Model
+			if client.SubscriptionModel != nil {
+				model = client.SubscriptionModel()
+			}
+			if model != "" {
+				done = append(done, entry.key, model)
+			}
+		}
+	}
+	slog.Info("llm_fallback_done", done...)
+	if fallbackErr != nil {
+		return answer, err
+	}
+	return fallbackAnswer, nil
+}
+
+func fallbackNoData(answer string) bool {
+	answer = strings.ToLower(answer)
+	for _, phrase := range []string{"недостаточно данных", "не удалось найти", "нет данных", "нет информации", "не нашёл", "не нашла", "нет доступа", "не могу найти", "не имею доступа"} {
+		if strings.Contains(answer, phrase) {
+			return true
+		}
+	}
+	return false
+}

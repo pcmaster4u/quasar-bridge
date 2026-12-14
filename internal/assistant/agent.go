@@ -30,6 +30,7 @@ type Agent struct {
 	QuestionTools       []string
 	SystemPrompt        string
 	Client              Chatter
+	Fallback            *Agent
 	Tools               Toolset
 	MaxRounds, MaxCalls int
 	QuestionMaxRounds   int
@@ -52,7 +53,7 @@ func (a *Agent) CompleteDialogue(ctx context.Context, messages []llm.Message, pr
 	answer, err := a.complete(ctx, messages, false, &private)
 	return answer, private, err
 }
-func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured bool, historyRead *bool) (string, error) {
+func (a *Agent) completeOnce(ctx context.Context, messages []llm.Message, structured bool, historyRead *bool) (string, error) {
 	if structured {
 		return "", errors.New("assistant tools do not support structured planning")
 	}

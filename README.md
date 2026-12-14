@@ -396,6 +396,8 @@ WebSocket, native-протокол и маршруты; `internal/assistant`, `i
 `internal/home` содержит HA MCP-клиент и планировщик;
 `internal/assistant` выполняет LLM-инструменты, `internal/dialogue` хранит контекст.
 `internal/assistant/snapshot.go` обновляет снимок дома через MCP;
+`internal/assistant/fallback.go` подключает запасную модель для информационных
+вопросов ([настройка и ограничения](docs/next/fallback.md));
 `internal/latency` собирает этапы задержки локального ответа без текстов
 ([настройка и ограничения](docs/next/fast-handoff.md)).
 `internal/assistant/diet*.go` сокращает каталог и промпт; диагностика
