@@ -53,6 +53,7 @@ func TestNativeStreamedRefusalUsesLLM(t *testing.T) {
 	down := make(chan []byte, 16)
 	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, fallbackResolver{})
 	defer n.Close()
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
 	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "stream-refusal"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("есть горячая вода")}}}}}}})
 	if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
 		t.Fatal(err)
@@ -71,11 +72,22 @@ func TestNativeStreamedRefusalUsesLLM(t *testing.T) {
 		case b := <-down:
 			f := wire.Decode(b, wire.ServerToClient)
 			switch f.Kind() {
-			case "DeferredAliceResponse", "TtsSpeak", "opaque":
+			case "TtsSpeak", "opaque":
 				t.Fatalf("cloud refusal leaked to the speaker: %s", f.Kind())
 			case "AliceResponse":
-				if f.Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetOutputSpeech().GetText() != "Ответ после отказа" {
-					t.Fatal("refusal was delivered instead of the fallback")
+				if !f.Server.GetEvent().GetAliceResponse().GetResponse().GetIsStreaming() {
+					t.Fatal("unexpected nonstreaming response")
+				}
+			case "DeferredAliceResponse":
+				r := f.Server.GetEvent().GetDeferredAliceResponse()
+				if !r.GetIsLast() {
+					if r.GetBaseResponse().GetText() != "" {
+						t.Fatal("cloud refusal leaked")
+					}
+					continue
+				}
+				if r.GetBaseResponse().GetText() != "Ответ после отказа" {
+					t.Fatal("wrong fallback answer")
 				}
 				return
 			}

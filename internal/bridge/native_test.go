@@ -416,6 +416,7 @@ func TestNativeRefusalUsesLLMAndSuppressesOldCloudAudio(t *testing.T) {
 	down := make(chan []byte, 8)
 	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, fallbackResolver{})
 	defer n.Close()
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
 	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "refusal"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("запрос")}}}}}}})
 	if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
 		t.Fatal(err)
@@ -439,8 +440,8 @@ func TestNativeRefusalUsesLLMAndSuppressesOldCloudAudio(t *testing.T) {
 			if f.Kind() == "opaque" || f.Kind() == "TtsSpeak" {
 				t.Fatal("cloud refusal audio leaked")
 			}
-			if f.Kind() == "AliceResponse" {
-				if f.Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetOutputSpeech().GetText() != "Ответ после отказа" {
+			if r := f.Server.GetEvent().GetDeferredAliceResponse(); r != nil && r.GetIsLast() {
+				if r.GetBaseResponse().GetText() != "Ответ после отказа" {
 					t.Fatal("old refusal was delivered")
 				}
 				return
@@ -674,6 +675,7 @@ func TestExistingNativeSessionUsesReloadedRefusalPolicy(t *testing.T) {
 	})}
 	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, engine)
 	defer n.Close()
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
 	for i, enabled := range []bool{false, true} {
 		cfg := DefaultRoutingConfig()
 		cfg.Rules = []RoutingRule{}
@@ -696,17 +698,26 @@ func TestExistingNativeSessionUsesReloadedRefusalPolicy(t *testing.T) {
 		if err := n.Server(ctx, websocket.MessageBinary, original); err != nil {
 			t.Fatal(err)
 		}
-		select {
-		case b := <-down:
-			if !enabled {
-				if !bytes.Equal(b, original) {
-					t.Fatal("disabled fallback replaced answer")
+		for {
+			select {
+			case b := <-down:
+				if !enabled {
+					if !bytes.Equal(b, original) {
+						t.Fatal("disabled fallback replaced answer")
+					}
+				} else {
+					r := wire.Decode(b, wire.ServerToClient).Server.GetEvent().GetDeferredAliceResponse()
+					if r == nil || !r.GetIsLast() {
+						continue
+					}
+					if r.GetBaseResponse().GetText() != "Локальный ответ" {
+						t.Fatal("existing session did not pick up policy")
+					}
 				}
-			} else if wire.Decode(b, wire.ServerToClient).Server.GetEvent().GetAliceResponse().GetVoiceResponse().GetOutputSpeech().GetText() != "Локальный ответ" {
-				t.Fatal("existing session did not pick up policy")
+			case <-ctx.Done():
+				t.Fatal("no response")
 			}
-		case <-ctx.Done():
-			t.Fatal("no response")
+			break
 		}
 	}
 }

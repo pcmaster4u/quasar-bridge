@@ -21,11 +21,22 @@ import (
 // progress starts only after the executor is known. Stop joins the pump so no
 // partial can race with the final answer or continue after cancellation.
 func (n *Native) progress(p *nativeRequest) func() {
+	return n.progressWithDelay(p, n.ProgressAfter)
+}
+
+func (n *Native) progressWithDelay(p *nativeRequest, after time.Duration) func() {
+	ready := make(chan struct{})
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	n.wg.Go(func() {
 		defer close(done)
-		timer := time.NewTimer(n.ProgressAfter)
+		signaled := false
+		defer func() {
+			if !signaled {
+				close(ready)
+			}
+		}()
+		timer := time.NewTimer(after)
 		defer timer.Stop()
 		select {
 		case <-stop:
@@ -49,7 +60,7 @@ func (n *Native) progress(p *nativeRequest) func() {
 		p.progressAudioDone = make(chan struct{})
 		n.tts[p.ttsID] = p
 		n.mu.Unlock()
-		if p.gated {
+		if p.gated || p.cloud {
 			if n.sendCancel(p.ctx, p.id) != nil {
 				p.cancel()
 				return
@@ -64,6 +75,8 @@ func (n *Native) progress(p *nativeRequest) func() {
 			p.cancel()
 			return
 		}
+		close(ready)
+		signaled = true
 		slog.Info("native_progress_started", "request", requestTag(p.id))
 		interval := n.ProgressInterval
 		if interval <= 0 {
@@ -85,6 +98,9 @@ func (n *Native) progress(p *nativeRequest) func() {
 			}
 		}
 	})
+	if after == 0 {
+		<-ready
+	}
 	return func() { close(stop); <-done }
 }
 func (p *nativeRequest) applicationID() string {
@@ -113,6 +129,7 @@ func (n *Native) beginDeferred(p *nativeRequest) error {
 	if err := n.synthesize(p, "а"); err != nil {
 		return err
 	}
+	n.watchProgress(p)
 	n.retryProgressTTS(p)
 	return nil
 }
@@ -135,7 +152,7 @@ func (n *Native) retryProgressTTS(p *nativeRequest) {
 			case <-timer.C:
 			}
 			n.mu.Lock()
-			if p.canceled || p.progressAccepted != "" || p.audioStarted {
+			if p.canceled || p.progressFailed || p.progressAccepted != "" || p.audioStarted {
 				n.mu.Unlock()
 				return
 			}
