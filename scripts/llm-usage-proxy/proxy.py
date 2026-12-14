@@ -7,6 +7,7 @@ token cost of one bridge question:
 
   python proxy.py https://api.anthropic.com/v1 18080
   # then run the bridge with llm_base_url http://127.0.0.1:18080
+  # (the upstream argument is the full base URL the bridge would otherwise use)
 """
 import http.server, json, sys, time, urllib.request, urllib.error
 
@@ -22,10 +23,15 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         try:
-            model = json.loads(body).get("model", "?")
+            parsed = json.loads(body)
+            model = parsed.get("model", "?")
+            tools_chars = len(json.dumps(parsed.get("tools", []), ensure_ascii=False))
+            msgs = parsed.get("messages", [])
+            sys_chars = sum(len(str(m.get("content", ""))) for m in msgs if m.get("role") == "system")
+            rest_chars = sum(len(str(m.get("content", ""))) for m in msgs if m.get("role") != "system")
         except Exception:
-            model = "?"
-        req = urllib.request.Request(UPSTREAM + self.path.split("?")[0].removeprefix("/v1"), data=body, method="POST")
+            model, tools_chars, sys_chars, rest_chars = "?", 0, 0, 0
+        req = urllib.request.Request(UPSTREAM + self.path.split("?")[0], data=body, method="POST")
         for k in ("Authorization", "Content-Type", "x-api-key", "anthropic-version", "x-goog-api-key"):
             if self.headers.get(k):
                 req.add_header(k, self.headers[k])
@@ -43,7 +49,7 @@ class H(http.server.BaseHTTPRequestHandler):
         pin = u.get("prompt_tokens", u.get("input_tokens", 0))
         pout = u.get("completion_tokens", u.get("output_tokens", 0))
         calls.append((pin, pout))
-        print(f"call {len(calls)} model={model} status={status} in={pin} out={pout} ms={ms}", flush=True)
+        print(f"call {len(calls)} model={model} status={status} in={pin} out={pout} ms={ms} chars: tools={tools_chars} system={sys_chars} other={rest_chars}", flush=True)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
