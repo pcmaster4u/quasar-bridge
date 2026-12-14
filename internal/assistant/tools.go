@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"quasarbridge/internal/journal"
 	"quasarbridge/internal/llm"
 	"quasarbridge/internal/update"
-	"quasarbridge/internal/webaddress"
 )
 
 type BridgeUpdater interface {
@@ -25,7 +23,6 @@ type Tools struct {
 	Updater       BridgeUpdater
 	Config        Config
 	JournalConfig func() journal.Config
-	WebReader     *WebReader
 	Configuration BridgeConfiguration
 	TTSMarkup     bool
 	Now           func() time.Time
@@ -54,9 +51,6 @@ func (t *Tools) Definitions() []llm.Tool {
 		tools = append(tools,
 			definition("check_quasar_bridge_update", "Проверить на GitHub последний стабильный выпуск Quasar Bridge, сравнить с текущей версией и узнать возможность автоматической установки. Не меняет программу.", map[string]any{}, []string{}),
 			definition("install_quasar_bridge_update", "Установить последнюю стабильную версию Quasar Bridge с GitHub. Вызывать только по явной просьбе пользователя обновить Quasar Bridge. Проверяет SHA-256 и сохраняет настройки. Только для самостоятельной установки на колонке. scheduled означает, что установка запланирована и bridge скоро перезапустится; это ещё не подтверждение успешного обновления. Не принимает URL или номер версии.", map[string]any{}, []string{}))
-	}
-	if t.Config.Web {
-		tools = append(tools, definition("read_webpage", "Прочитать публичную HTTP/HTTPS страницу по URL. Возвращает текст без JavaScript. Не является поиском в интернете.", map[string]any{"url": map[string]string{"type": "string"}}, []string{"url"}))
 	}
 	if t.Config.History {
 		tools = append(tools, definition("search_history", "Поиск сохранённых запросов колонки и доставленных ответов. query — ключевые слова (все должны встретиться), пустая строка — последние запросы. since/until — необязательные RFC3339 (until не включительно), limit от 1 до 20. Результаты от новых к старым.", map[string]any{"query": map[string]string{"type": "string"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20}, "since": map[string]string{"type": "string"}, "until": map[string]string{"type": "string"}}, []string{"query"}))
@@ -94,14 +88,6 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 		return t.Updater.Install(ctx)
 	case name == "play_sound" && t.Config.PlaySound:
 		return playSound(ctx, args)
-	case name == "read_webpage" && t.Config.Web:
-		var p struct {
-			URL string `json:"url"`
-		}
-		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil || p.URL == "" {
-			return nil, errors.New("read_webpage requires a URL")
-		}
-		return t.WebReader.Read(ctx, p.URL)
 	case name == "search_history" && t.Config.History:
 		var p HistoryQuery
 		if json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil {
@@ -141,8 +127,6 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 }
 
 // InitialCalls supplies cheap local context without an extra model round trip.
-var explicitURL = regexp.MustCompile(`(?i)https?://[^\s<>"'«»]+`)
-
 func historyQuestion(text string) bool {
 	text = dialogue.Normalize(text)
 	for _, marker := range []string{"в истории", "истории сообщени", "истории диалога", "истории запросов", "историю запросов", "что я спрашивал", "когда я спрашивал", "о чем мы", "что мы обсуждали", "что ты отвечал", "что ты ответил", "что я просил", "когда я просил"} {
@@ -195,10 +179,6 @@ func (t *Tools) configurationContextTool(text string, earlier []llm.Message) str
 	return ""
 }
 func (t *Tools) initialCalls(text string, history bool, configurationTool string) []llm.FunctionCall {
-	if strings.Contains(strings.ToLower(text), "сайт") {
-		text = webaddress.Normalize(text)
-	}
-	original := text
 	var calls []llm.FunctionCall
 	if t.Config.Time {
 		calls = append(calls, llm.FunctionCall{Name: "current_time", Arguments: "{}"})
@@ -213,17 +193,7 @@ func (t *Tools) initialCalls(text string, history bool, configurationTool string
 	}
 	history = history || historyQuestion(text)
 	text = dialogue.Normalize(text)
-	// A request that explicitly combines a page with history must read the page first.
-	web := strings.Contains(text, "https://") || strings.Contains(text, "http://") || strings.Contains(text, "страниц") || strings.Contains(text, "сайт")
-	playback := t.Config.PlaySound && (strings.Contains(text, "воспроизведи") || strings.Contains(text, "проиграй") || strings.Contains(text, "включи аудио"))
-	if t.Config.Web && !playback {
-		if raw := explicitURL.FindString(original); raw != "" {
-			args, _ := json.Marshal(map[string]string{"url": strings.TrimRight(raw, ".,;")})
-			calls = append(calls, llm.FunctionCall{Name: "read_webpage", Arguments: string(args)})
-			return calls
-		}
-	}
-	if t.Config.History && history && !web {
+	if t.Config.History && history {
 		query := HistoryQuery{Limit: 8}
 		if strings.Contains(text, "сегодня") || strings.Contains(text, "вчера") {
 			loc, err := time.LoadLocation(t.Config.Timezone)

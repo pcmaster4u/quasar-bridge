@@ -64,7 +64,6 @@ var voiceSettings = []voiceSetting{
 	{"routing.refusal.enabled", "Логическое: передавать запрос LLM после отказа Алисы.", "", false},
 	{"routing.refusal.prefixes", "Массив префиксов отказа; при включённом детекторе непустой.", "", false},
 	{"routing.refusal.contains_any", "Массив фраз отказа; при включённом детекторе непустой.", "", false},
-	{"assistant_tools.web", "Логическое: чтение веб-страниц.", "", true},
 	{"assistant_tools.history", "Логическое: поиск в журнале диалогов.", "", true},
 	{"assistant_tools.time", "Логическое: инструмент текущего времени.", "", true},
 	{"assistant_tools.updates", "Логическое: инструменты проверки и установки обновлений.", "", true},
@@ -73,9 +72,6 @@ var voiceSettings = []voiceSetting{
 	{"assistant_tools.question_max_rounds", "Максимум раундов инструментов для вопросов: целое число 1..5, ограничен max_rounds.", "", true},
 	{"assistant_tools.max_rounds", "Максимум раундов инструментов: целое число 1..5.", "", true},
 	{"assistant_tools.max_calls", "Максимум вызовов инструментов: целое число 1..10.", "", true},
-	{"assistant_tools.web_timeout_ms", "Тайм-аут веб-чтения в миллисекундах: целое число 100..20000.", "", true},
-	{"assistant_tools.web_max_bytes", "Максимум байт веб-ответа: целое число 1024..2097152.", "", true},
-	{"assistant_tools.web_max_chars", "Максимум символов текста страницы: целое число 100..20000.", "", true},
 	{"assistant_tools.history_max_scan_mb", "Лимит чтения истории в МиБ: целое число 1..64.", "", true},
 }
 

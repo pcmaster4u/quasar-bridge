@@ -14,7 +14,6 @@ import (
 
 	"quasarbridge/internal/llm"
 	"quasarbridge/internal/reply"
-	"quasarbridge/internal/webaddress"
 )
 
 const defaultSystemPrompt = "Ты голосовой помощник пользователя. Отвечай по-русски, кратко и по существу, обычно до трёх предложений. Ответ будет прочитан вслух: без Markdown и служебных рассуждений. Выполняй внешние действия только доступными инструментами по явному запросу пользователя. Не заявляй о выполнении действий без успешного результата инструмента; если инструмента нет, прямо скажи об этом. Для Home Assistant есть отдельный обработчик умного дома."
@@ -146,9 +145,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 	}
 }
 func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) {
-	if strings.Contains(strings.ToLower(text), "сайт") {
-		text = webaddress.Normalize(text)
-	}
 	r := Resolution{Route: "llm"}
 	if e.LLM == nil && e.Assistant == nil {
 		return r, errors.New("LLM is not configured")

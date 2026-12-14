@@ -268,8 +268,7 @@ func main() {
 			}
 			return c
 		}
-		reader := assistant.NewWebReader(cfg.AssistantTools)
-		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, WebReader: reader, TTSMarkup: cfg.LLMTTSMarkup}
+		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
 		go snapshot.Run(ctx)
 		engine.Assistant = &assistant.Agent{Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}

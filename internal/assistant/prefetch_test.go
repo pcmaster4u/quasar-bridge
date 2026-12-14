@@ -3,8 +3,6 @@ package assistant
 import (
 	"context"
 	"encoding/json/v2"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,37 +55,6 @@ func TestNaturalHistoryHasLocalDateAndRecordsBeforeFirstModelCall(t *testing.T) 
 	answer, err := agent.Complete(t.Context(), []llm.Message{{Role: "user", Content: "о чём мы сегодня общались"}}, false)
 	if err != nil || answer == "" || calls != 1 {
 		t.Fatalf("answer %q calls %d err %v", answer, calls, err)
-	}
-}
-
-func TestExplicitWebURLIsReadBeforeFirstModelCall(t *testing.T) {
-	cfg := DefaultConfig()
-	reader := NewWebReader(cfg)
-	fetches := 0
-	reader.http = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-		fetches++
-		if r.URL.Path != "/MixedCase" {
-			t.Error("URL case changed")
-		}
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(`<title>Example Domain</title><p>Example text</p>`))}, nil
-	})}
-	tools := &Tools{Config: cfg, WebReader: reader}
-	modelCalls := 0
-	a := Agent{Tools: tools, MaxCalls: 4, MaxRounds: 3, Client: chatFunc(func(ctx context.Context, m []llm.Message, defs []llm.Tool) (llm.Message, error) {
-		modelCalls++
-		found := false
-		for _, msg := range m {
-			if msg.Role == "tool" && strings.Contains(msg.Content, "Example Domain") {
-				found = true
-			}
-		}
-		if !found {
-			t.Error("web page missing before generation")
-		}
-		return llm.Message{Content: "Example Domain"}, nil
-	})}
-	if _, err := a.Complete(t.Context(), []llm.Message{{Role: "user", Content: "прочитай страницу https://example.org/MixedCase"}}, false); err != nil || modelCalls != 1 || fetches != 1 {
-		t.Fatalf("model=%d fetch=%d err=%v", modelCalls, fetches, err)
 	}
 }
 
