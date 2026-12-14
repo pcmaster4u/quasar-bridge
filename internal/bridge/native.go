@@ -539,6 +539,9 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			query := p.text
 			n.mu.Unlock()
 			n.wg.Go(func() {
+				if !n.claimLocal(p, query, "llm") {
+					return
+				}
 				result, err := resolver.Fallback(p.ctx, query)
 				if p.ctx.Err() != nil {
 					return
@@ -652,6 +655,9 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				p.listenOnStreamStart = decision.Source == "dialogue_retry"
 				n.mu.Unlock()
 				slog.Info("native_route_decision", "request", requestTag(p.id), "route", decision.Route, "source", decision.Source)
+				if !n.claimLocal(p, text, decision.Route) {
+					return
+				}
 				stop := func() {}
 				if decision.Route != "yandex" && n.ProgressAfter > 0 {
 					stop = n.progress(p)

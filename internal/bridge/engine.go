@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"quasarbridge/internal/claim"
 	"quasarbridge/internal/configvoice"
 	"quasarbridge/internal/dialogue"
 	"strings"
@@ -34,6 +35,8 @@ type MusicStarter interface {
 	StartMusic(context.Context, string) (string, error)
 }
 type Engine struct {
+	Claimer       claim.Claimer
+	ClaimMode     string
 	Configuration bool
 	Recovery      func(context.Context, string) (string, error)
 	SystemPrompt  string

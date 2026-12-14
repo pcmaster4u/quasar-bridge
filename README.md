@@ -385,6 +385,12 @@ sh /data/opt/quasar-bridge/app/uninstall.sh
 
 ## Документация
 
+Карта кода: `cmd/quasar-bridge` — запуск и конфиг; `internal/bridge` —
+WebSocket, native-протокол и маршруты; `internal/assistant`, `internal/home` —
+локальные исполнители; `internal/dialogue` — контекст диалога.
+`cmd/qb-claim` и `internal/claim` — общая служба и клиент дедупликации фраз:
+[настройка и ограничения](docs/next/claim.md).
+
 - [Подробное руководство](https://github.com/skrashevich/quasar-bridge/wiki): запуск на отдельном сервере,
   сборка из исходников, все настройки и диагностика.
 - [Пример настроек](config.example.json) и
