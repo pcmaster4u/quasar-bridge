@@ -85,7 +85,7 @@ func TestSlimServiceValidationAndQuestionSelection(t *testing.T) {
 	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	defer httpServer.Close()
 	cfg := DefaultConfig()
-	cfg.Web, cfg.Time, cfg.History = false, false, false
+	cfg.Time, cfg.History = false, false
 	cfg.MCPServers = []MCPServerConfig{{Name: "ha", URL: httpServer.URL, ToolSlim: ToolSlimConfig{DescriptionMaxChars: 40, DropParamDescriptions: true, DropExamples: true}}}
 	tools, close := (&Tools{Config: cfg}).ForRequest(t.Context())
 	defer close()
@@ -140,7 +140,6 @@ func TestQuestionAgentKeepsCommandCatalogAndPrivacy(t *testing.T) {
 		{"Включи свет, какая температура?", []string{"current_time"}, 2},
 	} {
 		cfg := DefaultConfig()
-		cfg.Web = false
 		agent := Agent{Tools: &Tools{Config: cfg}, QuestionTools: tc.list, PromptProfile: "compact", MaxRounds: 1, MaxCalls: 1, Client: chatFunc(func(_ context.Context, m []llm.Message, defs []llm.Tool) (llm.Message, error) {
 			if len(defs) != tc.count {
 				t.Errorf("%s: tools=%d want %d", tc.text, len(defs), tc.count)
@@ -186,13 +185,7 @@ func TestDietConfigAndCompactPrompt(t *testing.T) {
 		t.Fatal("full default changed")
 	}
 	compact := defaultToolPrompt("compact", nil)
-	if utf8.RuneCountInString(compact) >= utf8.RuneCountInString(toolPrompt)/2 {
-		t.Fatal("compact prompt not halved")
-	}
-	for _, name := range []string{"get_quasar_bridge_config", "get_quasar_bridge_routing", "play_music", "get_airplay_status"} {
-		prompt := defaultToolPrompt("compact", []llm.Tool{definition(name, "", nil, nil)})
-		if len(prompt) <= len(compact) {
-			t.Fatalf("missing capability instructions for %s", name)
-		}
+	if utf8.RuneCountInString(compact) >= utf8.RuneCountInString(toolPrompt) {
+		t.Fatal("compact prompt not shorter than full")
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"flag"
 	"net/http"
@@ -42,15 +41,6 @@ func TestChatParametersEnvironmentOverride(t *testing.T) {
 				t.Fatalf("parameters = %v, error = %v; want %v", cfg.LLMChatParameters, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestChatParametersEnvironmentOverrideCannotBeVoiceEdited(t *testing.T) {
-	t.Setenv("QUASAR_LLM_CHAT_PARAMETERS", `{"chat_template_kwargs":null}`)
-	c := configurationFixture(t, `{}`)
-	_, err := c.Set(t.Context(), map[string]jsontext.Value{"llm_chat_parameters": jsontext.Value(`{}`)})
-	if err == nil || !strings.Contains(err.Error(), "QUASAR_LLM_CHAT_PARAMETERS") {
-		t.Fatalf("ineffective voice edit accepted: %v", err)
 	}
 }
 

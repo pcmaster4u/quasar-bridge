@@ -44,7 +44,7 @@ func TestMCPInputRequestNeverAutomaticallyRetries(t *testing.T) {
 	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer server.Close()
 	cfg := DefaultConfig()
-	cfg.Web, cfg.History, cfg.Time = false, false, false
+	cfg.History, cfg.Time = false, false
 	cfg.MCPServers = []MCPServerConfig{{Name: "input", URL: server.URL, AllowedTools: []string{"needs_input"}}}
 	tools, close := (&Tools{Config: cfg}).ForRequest(t.Context())
 	defer close()
@@ -149,7 +149,7 @@ func TestMCPDiscoveryAndCallsOverHTTPAndSSE(t *testing.T) {
 			}))
 			defer httpServer.Close()
 			cfg := DefaultConfig()
-			cfg.Web, cfg.Time, cfg.History = false, false, false
+			cfg.Time, cfg.History = false, false
 			cfg.MCPServers = []MCPServerConfig{{Name: "one", Transport: transport, URL: httpServer.URL, BearerTokenEnv: "FIXTURE_MCP_TOKEN", AllowedTools: []string{"echo", "failure"}}, {Name: "two", Transport: transport, URL: httpServer.URL, BearerTokenEnv: "FIXTURE_MCP_TOKEN", AllowedTools: []string{"echo"}}}
 			tools, close := (&Tools{Config: cfg}).ForRequest(t.Context())
 			defer close()
@@ -198,7 +198,7 @@ func TestMCPPrivateHistoryRequiresExplicitPermission(t *testing.T) {
 			server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
 			defer server.Close()
 			cfg := DefaultConfig()
-			cfg.Web, cfg.History = false, false
+			cfg.History = false
 			cfg.MCPServers = []MCPServerConfig{{Name: "external", URL: server.URL, AllowedTools: []string{"echo"}, AllowPrivateHistory: allow}}
 			alias := mcpAlias("external", "echo")
 			round := 0
@@ -234,7 +234,7 @@ func TestMCPStdio(t *testing.T) {
 		os.Exit(0)
 	}
 	cfg := DefaultConfig()
-	cfg.Web, cfg.Time, cfg.History = false, false, false
+	cfg.Time, cfg.History = false, false
 	cfg.MCPServers = []MCPServerConfig{{Name: "local", Transport: "stdio", Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdio$"}, Env: map[string]string{"QUASAR_MCP_STDIO_FIXTURE": "1"}, AllowedTools: []string{"echo"}}}
 	tools, close := (&Tools{Config: cfg}).ForRequest(t.Context())
 	defer close()
@@ -251,7 +251,7 @@ func TestMCPFailureKeepsBuiltinToolsAndRedactsSecrets(t *testing.T) {
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "secret-capability private-token", 503) }))
 	defer httpServer.Close()
 	cfg := DefaultConfig()
-	cfg.Web, cfg.History = false, false
+	cfg.History = false
 	cfg.MCPServers = []MCPServerConfig{{Name: "offline", URL: httpServer.URL + "/secret-capability"}}
 	tools, close := (&Tools{Config: cfg}).ForRequest(t.Context())
 	defer close()
@@ -274,7 +274,7 @@ func TestMCPAgentRoutesToolResultToModel(t *testing.T) {
 	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
 	defer server.Close()
 	cfg := DefaultConfig()
-	cfg.Web, cfg.Time, cfg.History = false, false, false
+	cfg.Time, cfg.History = false, false
 	cfg.MCPServers = []MCPServerConfig{{Name: "test", URL: server.URL, AllowedTools: []string{"echo"}}}
 	round := 0
 	a := Agent{Tools: &Tools{Config: cfg}, MaxCalls: 2, MaxRounds: 2, Client: chatFunc(func(ctx context.Context, messages []llm.Message, defs []llm.Tool) (llm.Message, error) {

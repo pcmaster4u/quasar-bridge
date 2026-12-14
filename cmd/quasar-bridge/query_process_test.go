@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +13,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"quasarbridge/internal/assistant"
 	"quasarbridge/internal/llm"
 	"quasarbridge/internal/sound"
 )
 
-// Removing the CLI speaker/player context or its diagnostic queue breaks this flow.
+// A Yandex text query without native speaker credentials must fail visibly.
 func TestQueryPlaybackProcess(t *testing.T) {
 	if path := os.Getenv("QUASAR_TEST_QUERY_CONFIG"); path != "" {
 		flag.CommandLine = flag.NewFlagSet("quasar-bridge", flag.ExitOnError)
@@ -33,66 +31,13 @@ func TestQueryPlaybackProcess(t *testing.T) {
 		http.Error(w, "unexpected backend request", http.StatusInternalServerError)
 	}))
 	defer api.Close()
-	for _, tc := range []struct {
-		name, listen, tls, text, wantURL string
-		queue                            bool
-	}{
-		{name: "direct HLS", listen: "localhost:8443", text: "Включи радио https://hls.rpfm.ru/rpfm/aac_hifi.m3u8", wantURL: "https://hls.rpfm.ru/rpfm/aac_hifi.m3u8"},
-		{name: "direct HLS without queue origin", listen: ":8443", tls: `,"tls_cert":"unused-cert","tls_key":"unused-key"`, text: "Включи радио https://hls.rpfm.ru/rpfm/aac_hifi.m3u8", wantURL: "https://hls.rpfm.ru/rpfm/aac_hifi.m3u8"},
-		{name: "MP3 without queue origin", listen: ":8443", text: "Включи музыку https://audio.example/track.mp3", queue: true},
-		{name: "Yandex query without native credentials", listen: "localhost:8443", text: "Какая погода"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := configFile(t, fmt.Sprintf(`{"mode":"hybrid","airplay":{"disabled":true},"listen":%q%s,"llm_base_url":%q,"llm_model":"fixture","assistant_tools":{"enabled":true,"web":true,"play_sound":true},"routing":{"rules":[{"name":"music","route":"llm","match":{"starts_with_any":["включи"]}}],"default_route":"yandex","classifier":{"enabled":false}}}`, tc.listen, tc.tls, api.URL))
-			stdout, stderr, err := runQueryProcess(t, path, tc.text)
-			if tc.wantURL == "" && !tc.queue {
-				if err == nil || stdout != "" || !strings.Contains(stderr, "Yandex text queries require the native speaker configuration") {
-					t.Fatalf("missing Yandex credentials produced a blank success: stdout=%s stderr=%s error=%v", stdout, stderr, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("query failed: %v stdout=%s stderr=%s", err, stdout, stderr)
-			}
-			var report struct {
-				Route    string
-				Answer   string
-				Playback []struct {
-					sound.Request
-					Tracks []assistant.WebLink `json:"tracks"`
-				} `json:"playback"`
-				PlaybackSimulated bool `json:"playback_simulated"`
-			}
-			if err := json.Unmarshal([]byte(stdout), &report); err != nil {
-				t.Fatalf("missing query JSON: %v stdout=%s stderr=%s", err, stdout, stderr)
-			}
-			if report.Route != "music" || !report.PlaybackSimulated || len(report.Playback) != 1 {
-				t.Fatalf("missing simulated music request: %s", stdout)
-			}
-			played := report.Playback[0]
-			if played.StreamID == "" || played.Sound != "" || played.Command != "" {
-				t.Fatalf("incorrect music request: %+v", played)
-			}
-			if tc.queue {
-				u, err := url.Parse(played.URL)
-				if err != nil || !strings.HasSuffix(u.Hostname(), ".invalid") || !strings.HasPrefix(u.Path, "/music-stream/") || !strings.HasSuffix(u.Path, ".mp3") {
-					t.Fatalf("missing diagnostic queue URL: %s", played.URL)
-				}
-				if len(played.Tracks) != 1 || played.Tracks[0].URL != "https://audio.example/track.mp3" {
-					t.Fatalf("missing original MP3 source: %+v", played.Tracks)
-				}
-			} else if played.URL != tc.wantURL {
-				t.Fatalf("URL=%q want=%q", played.URL, tc.wantURL)
-			} else if len(played.Tracks) != 1 || played.Tracks[0].URL != tc.wantURL {
-				t.Fatalf("missing original HLS source: %+v", played.Tracks)
-			}
-			if strings.Contains(stderr, tc.text) {
-				t.Fatalf("query transcript leaked to logs: %s", stderr)
-			}
-		})
+	path := configFile(t, fmt.Sprintf(`{"mode":"hybrid","listen":"localhost:8443","llm_base_url":%q,"llm_model":"fixture","assistant_tools":{"enabled":true,"web":true,"play_sound":true},"routing":{"rules":[],"default_route":"yandex","classifier":{"enabled":false}}}`, api.URL))
+	stdout, stderr, err := runQueryProcess(t, path, "Какая погода")
+	if err == nil || stdout != "" || !strings.Contains(stderr, "Yandex text queries require the native speaker configuration") {
+		t.Fatalf("missing Yandex credentials produced a blank success: stdout=%s stderr=%s error=%v", stdout, stderr, err)
 	}
 	if calls.Load() != 0 {
-		t.Fatalf("direct music or Yandex diagnostics contacted the backend: %d requests", calls.Load())
+		t.Fatalf("Yandex diagnostics contacted the backend: %d requests", calls.Load())
 	}
 }
 

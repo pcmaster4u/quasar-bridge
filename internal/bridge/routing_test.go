@@ -39,25 +39,13 @@ func TestRoutingConditionsAndOrderedPriority(t *testing.T) {
 	}
 }
 
-func TestMusicFromWebsiteRoutesBeforeYandexMusic(t *testing.T) {
+// Music stays with Yandex; bridge-next has no own music playback.
+func TestMusicRequestsRouteToYandex(t *testing.T) {
 	e := &Engine{}
-	for _, text := range []string{
-		"Включи музыку с сайта abc.su/music",
-		"Проиграй песни со страницы https://example.org/music",
-		"Воспроизведи аудио абв точка су слэш music",
-	} {
-		decision := e.Decide(t.Context(), text)
-		if decision.Route != "llm" || decision.Rule != "music_from_site" {
-			t.Errorf("website music routed incorrectly: %q: %+v", text, decision)
-		}
-	}
-	for _, text := range []string{"Включи музыку", "Включи радио", "Поставь песню"} {
+	for _, text := range []string{"Включи музыку", "Включи радио", "Поставь песню", "Включи музыку с сайта abc.su/music"} {
 		if decision := e.Decide(t.Context(), text); decision.Route != "yandex" {
-			t.Errorf("ordinary Yandex music routing changed: %q: %+v", text, decision)
+			t.Errorf("music request left Yandex: %q: %+v", text, decision)
 		}
-	}
-	if decision := e.Decide(t.Context(), "Не включай музыку с сайта abc.su/music"); decision.Rule == "music_from_site" {
-		t.Fatal("negative playback request matched music rule")
 	}
 }
 func TestRoutingValidationAndCallerMutation(t *testing.T) {
@@ -311,22 +299,6 @@ func TestSpeakerPlaybackControlSkipsClassifier(t *testing.T) {
 	for _, text := range []string{"Объясни слово хватит", "Не останавливай музыку", "Хватит ли памяти для модели", "Поставь таймер на паузу", "Включи свет", "Поставь музыку с сайта audio.example/music"} {
 		if d, ok := p.match(text, ""); ok && d.Rule == "speaker_playback" {
 			t.Errorf("false speaker control: %q", text)
-		}
-	}
-}
-
-func TestBridgeUpdateRequestsNeverReachHomeClassifier(t *testing.T) {
-	e := &Engine{Home: homeFunc(func(context.Context, string) (string, error) {
-		t.Fatal("update reached Home Assistant")
-		return "", nil
-	}), LLM: completionFunc(func(context.Context, []llm.Message, bool) (string, error) {
-		t.Error("update request reached classifier")
-		return `{"route":"home"}`, nil
-	})}
-	for _, text := range []string{"Проверь обновления", "Есть ли обновления?", "Алиса, проверь обновления, пожалуйста!", "Спроси нейросеть: проверь обновления", "Проверь обновления Quasar Bridge", "Установи новую версию", "Установи обновления"} {
-		got := e.Decide(t.Context(), text)
-		if got.Route != "llm" || got.Rule != "bridge_updates" {
-			t.Errorf("%q: %+v", text, got)
 		}
 	}
 }

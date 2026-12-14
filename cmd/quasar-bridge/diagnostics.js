@@ -1,8 +1,8 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const pageNames = { overview: "Обзор", routing: "Маршрутизация", account: "ChatGPT", settings: "Настройки", query: "Чат", airplay: "AirPlay", history: "История", logs: "Журнал событий" };
-const state = { page: "overview", status: null, config: null, restartRun: "", settings: new Map(), drafts: new Map(), configBusy: false, statusBusy: false, historyBusy: false, airplayBusy: false, queryBusy: false, queryDialog: storedQueryDialog(), queryMessages: [], queryExpired: false };
+const pageNames = { overview: "Обзор", account: "ChatGPT", query: "Чат", history: "История", logs: "Журнал событий" };
+const state = { page: "overview", status: null, statusBusy: false, historyBusy: false, queryBusy: false, queryDialog: storedQueryDialog(), queryMessages: [], queryExpired: false };
 function storedQueryDialog() {
   try { return sessionStorage.getItem("quasarBridge.queryDialog") || ""; } catch (_) { return ""; }
 }
@@ -14,25 +14,8 @@ function saveQueryDialog(id) {
   } catch (_) { /* The current tab still keeps its in-memory context. */ }
 }
 const logState = { cursor: 0, run: "", rows: [], paused: false, busy: false };
-const settingLabels = {
-  mode: "Режим Bridge", listen: "Адрес HTTP-сервера", upstream: "Сервер Алисы", allowed_ips: "Разрешённые адреса",
-  llm_base_url: "Адрес сервера модели", llm_model: "Модель", llm_api: "Формат API", llm_reasoning_effort: "Усилие рассуждения", llm_max_output_tokens: "Максимум токенов ответа", llm_hosted_tools: "Серверные инструменты", llm_chat_parameters: "Параметры генерации", llm_strip_prefixes: "Обращения к модели", llm_tts_markup: "Голоса и звуковые эффекты", home_warm_area: "Область Home Assistant", listen_after_reply: "Слушать после ответа",
-  "dialogue_context.enabled": "Контекст диалога", "dialogue_context.ttl_seconds": "Время жизни контекста, с", "dialogue_context.max_turns": "Пар вопрос / ответ", "dialogue_context.max_chars": "Максимум символов контекста",
-  "local_progress.enabled": "Звук ожидания ответа", "local_progress.after_ms": "Задержка первого звука, мс", "local_progress.interval_ms": "Интервал повторения, мс",
-  "conversation_log.enabled": "Запись диалогов", "conversation_log.max_size_mb": "Размер журнала, МиБ", "conversation_log.max_backups": "Число архивов", "conversation_log.max_text_chars": "Символов в записи",
-  "routing.default_route": "Маршрут по умолчанию", "routing.rules": "Правила маршрутизации", "routing.classifier.enabled": "Классификация моделью", "routing.classifier.prompt": "Инструкция классификатора", "routing.classifier.timeout_ms": "Тайм-аут классификации, мс", "routing.classifier.on_error": "Маршрут при ошибке", "routing.refusal.enabled": "Передавать модели после отказа Алисы", "routing.refusal.prefixes": "Начала фраз отказа", "routing.refusal.contains_any": "Фразы отказа",
-  "assistant_tools.enabled": "Инструменты модели", "assistant_tools.web": "Чтение веб-страниц", "assistant_tools.history": "Поиск в истории", "assistant_tools.time": "Текущее время", "assistant_tools.updates": "Обновления Bridge", "assistant_tools.play_sound": "Воспроизведение звука", "assistant_tools.configuration": "Управление настройками голосом", "assistant_tools.timezone": "Часовой пояс", "assistant_tools.max_rounds": "Раундов инструментов", "assistant_tools.max_calls": "Вызовов за раунд", "assistant_tools.web_timeout_ms": "Тайм-аут веб-запроса, мс", "assistant_tools.web_max_bytes": "Размер веб-ответа, байт", "assistant_tools.web_max_chars": "Символов текста страницы", "assistant_tools.history_max_scan_mb": "Объём поиска в истории, МиБ", "assistant_tools.mcp_servers": "MCP-серверы",
-  "airplay.disabled": "Полностью отключить AirPlay", "airplay.name": "Имя приёмника", "airplay.interface": "Сетевой интерфейс", "airplay.listen_address": "Адрес приёмника", "airplay.device": "Аудиоустройство ALSA", "airplay.output_delay_ms": "Задержка аудио, мс", "airplay.initial_volume_db": "Начальная громкость, дБ",
-  "diagnostics.network_access": "Открыть панель в локальной сети"
-};
-const enumSettings = {
-  mode: [["hybrid", "Гибридный"], ["observe", "Наблюдение"]],
-  llm_api: [["chat_completions", "Chat Completions"], ["responses", "Responses"], ["chatgpt", "ChatGPT"]],
-  llm_reasoning_effort: [["", "По умолчанию"], ["none", "Без рассуждения"], ["minimal", "Минимальное"], ["low", "Низкое"], ["medium", "Среднее"], ["high", "Высокое"], ["xhigh", "Очень высокое"], ["max", "Максимальное"]],
-  "routing.default_route": [["classify", "Классификатор"], ["yandex", "Алиса"], ["llm", "Модель"], ["home", "Умный дом"]],
-  "routing.classifier.on_error": [["yandex", "Алиса"], ["llm", "Модель"], ["home", "Умный дом"]]
-};
-const sourceNames = { home_disabled: "Home Assistant отключён", rule: "Совпало правило", default: "Маршрут по умолчанию", classifier: "Классификатор", classifier_error: "Ошибка классификатора; выбран резервный маршрут", airplay: "Команда AirPlay", mode: "Режим Bridge", pending: "Нужен классификатор", builtin: "Встроенная команда", bridge_configuration: "Команда управления Bridge", bridge_diagnostics: "Управление веб-интерфейсом", recovery: "Команда восстановления Bridge", music: "Команда воспроизведения музыки", playback: "Управление воспроизведением" };
+const apiNames = { chat_completions: "Chat Completions", responses: "Responses", chatgpt: "ChatGPT" };
+const sourceNames = { home_disabled: "Home Assistant отключён", rule: "Совпало правило", default: "Маршрут по умолчанию", classifier: "Классификатор", classifier_error: "Ошибка классификатора; выбран резервный маршрут", mode: "Режим Bridge", pending: "Нужен классификатор", builtin: "Встроенная команда" };
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -46,7 +29,7 @@ function message(id, text = "", error = false) {
   node.hidden = !text;
 }
 function routeName(route) {
-  return ({ yandex: "Алиса", llm: "Модель", home: "Умный дом", music: "Музыка", playback: "Управление воспроизведением", airplay: "AirPlay", diagnostics: "Веб-интерфейс", classify: "Классификатор", proxy: "Прокси", observe: "Наблюдение" })[route] || route || "Не определён";
+  return ({ yandex: "Алиса", llm: "Модель", home: "Умный дом", classify: "Классификатор", proxy: "Прокси", observe: "Наблюдение" })[route] || route || "Не определён";
 }
 function timeText(value) {
   const date = new Date(value);
@@ -86,23 +69,6 @@ function setConnected(connected) {
   byId("connection-state").classList.toggle("offline", !connected);
   byId("connection-text").textContent = connected ? "Bridge на связи" : "Нет связи";
 }
-function renderAirPlay(airplay = {}) {
-  const names = { running: "Включён", stopped: "Выключен", starting: "Запускается", stopping: "Выключается" };
-  byId("receiver").textContent = airplay.enabled === false ? "Отключён в настройках" : (names[airplay.state] || "Неизвестно");
-  byId("sender").textContent = airplay.connected ? "Подключён" : "Не подключён";
-  byId("playing").textContent = airplay.playing ? "Запущено" : "Не запущено";
-  byId("airplay-name").textContent = airplay.name || "Приёмник AirPlay";
-  byId("airplay-volume").textContent = typeof airplay.volume_db === "number" ? "Громкость: " + airplay.volume_db.toFixed(1) + " дБ" : "";
-  byId("airplay-error").textContent = airplay.error || "";
-  byId("airplay-error").hidden = !airplay.error;
-  const available = state.status?.capabilities?.airplay !== false && airplay.enabled !== false;
-  document.querySelectorAll("[data-airplay]").forEach(button => {
-    const action = button.dataset.airplay;
-    button.disabled = state.airplayBusy || !available || (action === "start" ? airplay.state === "running" || airplay.state === "starting" : action === "stop" ? airplay.state === "stopped" || airplay.state === "stopping" : !airplay.connected);
-  });
-  byId("set-volume").disabled = state.airplayBusy || !available || !airplay.connected;
-  byId("volume-level").disabled = state.airplayBusy || !available || !airplay.connected;
-}
 const stationModels = new Map([
   ["yandexstation", "Яндекс Станция"], ["yandexstation_2", "Яндекс Станция Макс"],
   ["yandexmidi", "Яндекс Станция 2"], ["orion", "Яндекс Станция 3"], ["cucumber", "Яндекс Станция Миди"],
@@ -116,7 +82,6 @@ function renderStatus(data) {
   setConnected(true);
   if (data.version) byId("version").textContent = "Версия " + data.version;
   byId("overview-mode").textContent = ({ hybrid: "Гибридный режим", observe: "Наблюдение", proxy: "Прокси" })[data.mode] || data.mode || "Работает";
-  byId("routing-observe").hidden = data.mode !== "observe";
   const speaker = data.speaker || {};
   byId("station-model").textContent = stationModels.get(speaker.model) || speaker.model || "Нет данных";
   byId("station-serial").textContent = speaker.serial_number || "Нет данных";
@@ -125,23 +90,20 @@ function renderStatus(data) {
   byId("frames-down").textContent = data.server_frames?.toLocaleString("ru-RU") ?? "—";
   byId("channel-uptime").textContent = uptimeText(data.uptime_seconds);
   byId("overview-model").textContent = data.llm_model || "Модель не задана";
-  const apiName = enumSettings.llm_api.find(([value]) => value === data.llm_api)?.[1] || data.llm_api || "Не указан";
+  const apiName = apiNames[data.llm_api] || data.llm_api || "Не указан";
   byId("overview-api").textContent = "Подключение · " + apiName;
   byId("account-provider").textContent = data.llm_api === "chatgpt"
     ? "Bridge использует ChatGPT. Выбранная модель — " + (data.llm_model || "не задана") + "."
     : "Текущее подключение — " + apiName + ". Для запросов по подписке выберите провайдер ChatGPT в установщике или конфигурации Bridge.";
-  const providerLink = byId("overview-provider-link");
-  providerLink.href = data.llm_api === "chatgpt" ? "#account" : "#settings";
-  providerLink.textContent = data.llm_api === "chatgpt" ? "Аккаунт ChatGPT" : "Настройки модели";
-  fillFacts("overview-state", [["AirPlay", data.airplay?.enabled === false ? "Отключён" : ({ running: "Включён", stopped: "Выключен", starting: "Запускается", stopping: "Выключается" })[data.airplay?.state] || "Неизвестно"], ["История диалогов", data.conversation_log_enabled ? "Записывается" : "Запись отключена"], ["Home Assistant", data.home_assistant_enabled ? "Включён" : "Отключён"]]);
+  byId("overview-provider-link").hidden = data.llm_api !== "chatgpt";
+  fillFacts("overview-state", [["История диалогов", data.conversation_log_enabled ? "Записывается" : "Запись отключена"], ["Home Assistant", data.home_assistant_enabled ? "Включён" : "Отключён"]]);
   const routing = [["Включено правил", data.routing_rules ?? "—"], ["Без совпадения", data.routing_classifier_enabled ? "Выбирает классификатор" : routeName(data.routing_default_route)]];
   if (data.routing_classifier_enabled) routing.push(["При отключении классификатора", routeName(data.routing_default_route)]);
   fillFacts("routing-state", routing);
-  const features = [["Инструменты модели", data.assistant_tools_enabled], ["Контекст диалога", data.dialogue_context_enabled], ["Воспроизведение музыки", data.music_playback_enabled], ["MCP-серверы", Number(data.mcp_servers_configured) > 0]];
+  const features = [["Инструменты модели", data.assistant_tools_enabled], ["Контекст диалога", data.dialogue_context_enabled], ["MCP-серверы", Number(data.mcp_servers_configured) > 0]];
   byId("feature-state").replaceChildren(...features.map(([name, on]) => element("span", "feature" + (on ? "" : " disabled"), name + (on ? ": включено" : ": отключено"))));
   fillFacts("technical-state", [["Время работы", uptimeText(data.uptime_seconds)], ["Кадров от колонки", data.client_frames ?? "—"], ["Кадров от Яндекса", data.server_frames ?? "—"], ["Ошибок записи истории", data.conversation_log_failures ?? "—"], ["Ревизия маршрутов", data.routing_revision || "—"], ["Панель по сети", data.diagnostics?.network_access ? "Доступна" : "Только localhost"], ["Адрес панели", data.diagnostics?.address || "—"], ["Порт панели", data.diagnostics?.port ?? "—"]]);
   byId("status-json").textContent = JSON.stringify(data, null, 2);
-  renderAirPlay(data.airplay);
   setQueryBusy(state.queryBusy);
   if (data.capabilities?.query === false) byId("execute-query").title = "Обработчик запросов недоступен";
   else byId("execute-query").removeAttribute("title");
@@ -153,259 +115,9 @@ async function loadStatus(reportError = false) {
   state.statusBusy = true;
   try {
     renderStatus(await request("api/status"));
-    if (state.config?.restart_scheduled) await loadConfig(false);
     if (reportError) message("global-message");
   } catch (error) { setConnected(false); if (reportError) message("global-message", error.message, true); }
   finally { state.statusBusy = false; }
-}
-function settingGroup(path) {
-  if (path.startsWith("diagnostics.") || ["mode", "listen", "upstream", "allowed_ips"].includes(path)) return "Bridge и доступ к панели";
-  if (path.startsWith("llm_")) return "Модель и ответы";
-  if (path.startsWith("routing.")) return "Маршрутизация";
-  if (path.startsWith("dialogue_context.") || path.startsWith("local_progress.") || path === "listen_after_reply") return "Диалог и ожидание";
-  if (path.startsWith("assistant_tools.")) return "Инструменты модели";
-  if (path.startsWith("conversation_log.")) return "История диалогов";
-  if (path.startsWith("airplay.")) return "AirPlay";
-  if (path.startsWith("home_")) return "Умный дом";
-  return "Дополнительные настройки";
-}
-function kindFor(setting) {
-  if (enumSettings[setting.path]) return "select";
-  if (typeof setting.effective === "boolean" || setting.description?.startsWith("Логическое")) return "boolean";
-  if (typeof setting.effective === "number" || ["airplay.output_delay_ms", "airplay.initial_volume_db"].includes(setting.path)) return "number";
-  if (setting.effective !== null && typeof setting.effective === "object" || /^(Массив|Объект)/.test(setting.description || "")) return "json";
-  return "text";
-}
-function editableValue(setting) {
-  const value = setting.effective;
-  if (kindFor(setting) === "json") return JSON.stringify(value, null, 2);
-  if (kindFor(setting) === "boolean") return value ? "true" : "false";
-  return value === null || value === undefined ? "" : String(value);
-}
-function parseValue(setting, raw) {
-  const kind = kindFor(setting);
-  if (kind === "boolean") return raw === "true";
-  if (kind === "json") {
-    try { return JSON.parse(raw); } catch (_) { throw new Error("Введите корректный JSON: строки в двойных кавычках, без запятой после последнего элемента."); }
-  }
-  if (kind === "number") {
-    if (!raw.trim()) {
-      if (["airplay.output_delay_ms", "airplay.initial_volume_db"].includes(setting.path)) return null;
-      throw new Error("Введите число.");
-    }
-    const value = Number(raw);
-    if (!Number.isFinite(value)) throw new Error("Введите конечное число.");
-    return value;
-  }
-  return raw;
-}
-function isDirty(setting) {
-  if (!state.drafts.has(setting.path)) return false;
-  try { return JSON.stringify(parseValue(setting, state.drafts.get(setting.path))) !== JSON.stringify(setting.effective); }
-  catch (_) { return true; }
-}
-function dirtySettings() { return [...state.settings.values()].filter(isDirty); }
-function shortValue(value) {
-  const text = value === undefined ? "—" : JSON.stringify(value);
-  return text.length > 240 ? text.slice(0, 240) + "…" : text;
-}
-function settingRow(setting, index) {
-  const path = setting.path;
-  const kind = kindFor(setting);
-  const row = element("div", "setting-row" + (isDirty(setting) ? " dirty" : ""));
-  row.dataset.settingPath = path;
-  row.dataset.search = [path, setting.description, settingLabels[path] || ""].join(" ").toLocaleLowerCase("ru-RU");
-  const description = element("div");
-  const label = element("label", "", settingLabels[path] || path);
-  label.htmlFor = "setting-" + index;
-  const help = element("p", "setting-description", setting.description || ""); help.id = "setting-help-" + index;
-  description.append(label, help, element("code", "setting-path", path));
-  const flags = element("div", "setting-flags");
-  flags.append(element("span", "badge", setting.restart_required ? "Требует перезапуска" : "Применяется без перезапуска"));
-  if (setting.pending) flags.append(element("span", "badge pending", "Сохранено, ещё не действует"));
-  if (setting.writable === false) flags.append(element("span", "badge", setting.environment ? "Задано окружением: " + setting.environment : "Только чтение"));
-  description.append(flags);
-  const editor = element("div", "setting-editor");
-  const provider = state.settings.get("llm_api");
-  if (path === "llm_model" && !isDirty(setting) && provider?.active === "chatgpt" && (state.drafts.get("llm_api") ?? provider.effective) === "chatgpt") {
-    label.removeAttribute("for");
-    help.textContent = "Выберите модель из каталога вашей подписки. Изменение вступит в силу со следующим запросом.";
-    flags.replaceChildren();
-    const link = element("a", "button", "Выбрать модель ChatGPT");
-    link.href = "#account";
-    editor.append(element("p", "small", "Действующая модель — " + (setting.active || "не задана")), link);
-    row.append(description, editor);
-    return row;
-  }
-  let control;
-  const raw = state.drafts.has(path) ? state.drafts.get(path) : editableValue(setting);
-  if (kind === "select") {
-    control = element("select");
-    const options = [...enumSettings[path]];
-    if (!options.some(([value]) => value === raw)) options.push([raw, raw]);
-    for (const [value, text] of options) { const option = element("option", "", text); option.value = value; control.append(option); }
-    control.value = raw;
-  } else if (kind === "boolean") {
-    control = element("input"); control.type = "checkbox"; control.checked = raw === "true";
-    const switchLabel = element("label", "switch-label"); switchLabel.htmlFor = "setting-" + index;
-    const caption = element("span", "", control.checked ? "Включено" : "Выключено");
-    switchLabel.append(control, caption); editor.append(switchLabel);
-  } else if (kind === "json" || path.endsWith(".prompt") || raw.length > 160) {
-    control = element("textarea", path === "routing.rules" || path.endsWith(".prompt") ? "large-editor" : "");
-    control.value = raw; control.rows = path === "routing.rules" ? 10 : 4; control.spellcheck = false;
-  } else {
-    control = element("input"); control.type = kind === "number" ? "number" : "text"; control.value = raw;
-    if (kind === "number") { control.step = path === "airplay.initial_volume_db" ? "any" : "1"; control.placeholder = "По умолчанию"; }
-  }
-  control.id = "setting-" + index;
-  control.disabled = setting.writable === false || state.configBusy;
-  control.setAttribute("aria-describedby", help.id + " setting-error-" + index);
-  control.dataset.path = path;
-  if (path === "routing.rules") {
-    const link = element("a", "text-link", "Настроить и проверить правила");
-    link.href = "#routing";
-    const advanced = element("details", "raw-state");
-    advanced.open = state.drafts.has(path);
-    advanced.append(element("summary", "", "Редактировать массив JSON"), control);
-    editor.append(link, advanced);
-  } else if (kind !== "boolean") editor.append(control);
-  const error = element("p", "field-error"); error.id = "setting-error-" + index; error.hidden = true; editor.append(error);
-  control.addEventListener("input", () => {
-    const rawValue = kind === "boolean" ? String(control.checked) : control.value;
-    state.drafts.set(path, rawValue);
-    if (kind === "boolean") control.nextElementSibling.textContent = control.checked ? "Включено" : "Выключено";
-    row.classList.toggle("dirty", isDirty(setting));
-    try { parseValue(setting, rawValue); error.hidden = true; control.removeAttribute("aria-invalid"); }
-    catch (problem) { error.textContent = problem.message; error.hidden = false; control.setAttribute("aria-invalid", "true"); }
-    updateConfigSummary();
-    if (path === "llm_api") {
-      renderSettings();
-      byId(control.id).focus();
-    }
-  });
-  if (setting.pending || setting.writable === false) {
-    const values = element("div", "setting-values");
-    for (const [name, value] of [["Действует: ", setting.active], ["В файле: ", setting.saved], ...(setting.writable === false ? [["С учётом окружения: ", setting.effective]] : [])]) {
-      const line = element("div", "", name); line.append(element("code", "", shortValue(value))); values.append(line);
-    }
-    editor.append(values);
-  }
-  if (path === "diagnostics.network_access") editor.append(element("p", "network-notice", "Без авторизации: доступ получит любой клиент вашей локальной сети. Если отключить сетевой доступ при удалённом подключении, панель потеряет связь после применения. Для входа снова используйте SSH-туннель."));
-  row.append(description, editor);
-  return row;
-}
-function renderSettings() {
-  const opened = new Map([...document.querySelectorAll(".settings-group")].map(group => [group.dataset.group, group.open]));
-  const groups = new Map();
-  let index = 0;
-  for (const setting of state.settings.values()) {
-    const group = settingGroup(setting.path);
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(settingRow(setting, index++));
-  }
-  const order = ["Bridge и доступ к панели", "Модель и ответы", "Маршрутизация", "Диалог и ожидание", "Инструменты модели", "История диалогов", "AirPlay", "Умный дом", "Дополнительные настройки"];
-  byId("settings-fields").replaceChildren(...order.filter(name => groups.has(name)).map(name => {
-    const section = element("details", "settings-group"); section.dataset.group = name;
-    section.open = opened.has(name) ? opened.get(name) : ["Bridge и доступ к панели", "Модель и ответы"].includes(name);
-    const summary = element("summary", "", name); summary.append(element("span", "group-count", String(groups.get(name).length)));
-    section.append(summary, ...groups.get(name)); return section;
-  }));
-  filterSettings(); updateConfigSummary();
-}
-function filterSettings() {
-  const query = byId("settings-search").value.trim().toLocaleLowerCase("ru-RU");
-  let visible = 0;
-  document.querySelectorAll(".settings-group").forEach(group => {
-    let count = 0;
-    group.querySelectorAll(".setting-row").forEach(row => { row.hidden = !row.dataset.search.includes(query); if (!row.hidden) count++; });
-    group.hidden = count === 0; visible += count;
-    if (query && count) group.open = true;
-    group.querySelector(".group-count").textContent = String(count);
-  });
-  byId("config-summary").textContent = query ? "Найдено настроек: " + visible : "Доступно настроек: " + state.settings.size + ". Секреты и служебные параметры в панели не отображаются.";
-}
-function updateConfigSummary() {
-  const count = dirtySettings().length;
-  const config = state.config;
-  const pending = config?.pending?.length || 0;
-  byId("nav-dirty").hidden = !count;
-  byId("nav-dirty").textContent = String(count);
-  byId("dirty-summary").textContent = count ? "Несохранённых изменений: " + count : "Нет несохранённых изменений";
-  byId("pending-summary").textContent = pending ? "Сохранено, но не применяется: " + pending : "";
-  byId("discard-config").disabled = !count || state.configBusy;
-  byId("save-config").disabled = !count || state.configBusy || config?.restart_scheduled;
-  byId("reload-config").disabled = !pending || config?.restart_required || state.configBusy || config?.restart_scheduled;
-  byId("restart-config").disabled = !config || state.configBusy || config.restart_scheduled;
-  byId("confirm-restart").disabled = state.configBusy;
-  byId("refresh-config").disabled = state.configBusy;
-  let text = "Сохранённые настройки уже действуют.";
-  if (config?.restart_scheduled) text = "Перезапуск запланирован. Ожидаем новый процесс Bridge.";
-  else if (pending) text = "Ожидают применения: " + pending + ". " + (config.restart_required ? "Нужен перезапуск Bridge." : "Можно применить без перезапуска.");
-  else if (config?.restart_required) text = "Сохранённые настройки требуют перезапуска Bridge.";
-  byId("overview-config").textContent = config ? text : "Настройки ещё не загружены.";
-  byId("apply-help").textContent = text + (count ? " Несохранённые правки при этом не применяются." : "");
-}
-async function loadConfig(reportError = true) {
-  try {
-    const config = await request("api/config");
-    const restartFinished = state.config?.restart_scheduled && !config.restart_scheduled;
-    if (config.restart_scheduled && !state.config?.restart_scheduled) state.restartRun = state.status?.run || "";
-    state.config = config;
-    state.settings = new Map((config.settings || []).map(setting => [setting.path, setting]));
-    renderSettings();
-    if (restartFinished) {
-      const confirmed = state.restartRun && state.status?.run && state.restartRun !== state.status.run;
-      message("config-message", confirmed ? "Новый процесс Bridge на связи. Состояние настроек обновлено." : "Bridge на связи; перезапуск не подтверждён. Проверьте действующие настройки и журнал.");
-      state.restartRun = "";
-    }
-    return true;
-  } catch (error) {
-    if (reportError) message("config-message", error.message, true);
-    if (!state.config) { byId("overview-config").textContent = "Не удалось загрузить настройки."; byId("config-summary").textContent = "Каталог настроек недоступен. Нажмите «Обновить значения», чтобы повторить."; }
-    return false;
-  }
-}
-function lockSettings(locked) {
-  state.configBusy = locked;
-  document.querySelectorAll("#settings-fields [data-path]").forEach(control => { control.disabled = locked || state.settings.get(control.dataset.path)?.writable === false; });
-  updateConfigSummary();
-}
-async function saveConfig(event) {
-  event.preventDefault();
-  if (state.configBusy) return;
-  const dirty = dirtySettings();
-  if (!dirty.length) return;
-  if (dirty.length > 32) { message("config-message", "За один раз можно сохранить до 32 настроек. Сохраните изменения меньшими группами.", true); return; }
-  const changes = {};
-  try { for (const setting of dirty) changes[setting.path] = parseValue(setting, state.drafts.get(setting.path)); }
-  catch (error) { message("config-message", error.message, true); return; }
-  lockSettings(true); message("config-message", "Сохраняем настройки…");
-  try {
-    const result = await post("api/config", { changes });
-    state.config = { ...state.config, ...result };
-    for (const setting of dirty) state.drafts.delete(setting.path);
-    await loadConfig(false);
-    message("config-message", "Настройки сохранены в файл. " + (result.restart_required ? "Для применения нужен перезапуск Bridge." : result.pending?.length ? "Теперь примените изменения без перезапуска." : "Изменений для применения нет."));
-  } catch (error) { message("config-message", error.message, true); }
-  finally { lockSettings(false); }
-}
-async function applyConfig(action) {
-  if (state.configBusy) return;
-  lockSettings(true);
-  try {
-    const result = await post("api/apply", { action });
-    byId("restart-confirmation").hidden = true;
-    if (result.status === "scheduled" || result.restart_scheduled) state.restartRun = state.status?.run || "";
-    state.config = { ...state.config, ...result, restart_scheduled: result.status === "scheduled" || result.restart_scheduled };
-    if (result.status === "scheduled" || result.restart_scheduled) {
-      message("config-message", "Перезапуск запланирован. Дождитесь повторного подключения панели.");
-      setConnected(false);
-    } else {
-      message("config-message", "Сохранённые настройки применены.");
-      await loadConfig(false); await loadStatus();
-    }
-  } catch (error) { message("config-message", error.message, true); }
-  finally { lockSettings(false); }
 }
 function queryText() {
   const text = byId("query-text").value.trim();
@@ -415,25 +127,10 @@ function queryText() {
 }
 function setQueryBusy(busy) {
   state.queryBusy = busy;
-  byId("preview-query").disabled = busy;
   byId("decide-query").disabled = busy || state.status?.capabilities?.decide === false;
   byId("execute-query").disabled = busy || state.queryExpired || !byId("query-text").value.trim() || state.status?.capabilities?.query === false;
   byId("new-query-dialog").disabled = busy;
   byId("chat-context").textContent = busy ? "Ждём ответ…" : state.queryExpired ? "Контекст завершён — начните новый диалог" : state.queryDialog ? "Диалог продолжается" : "Новый диалог";
-}
-async function previewQuery(event) {
-  event.preventDefault();
-  if (state.queryBusy) return;
-  let text;
-  try { text = queryText(); } catch (error) { message("query-message", error.message, true); return; }
-  setQueryBusy(true);
-  message("query-message", "Проверяем правила…");
-  try {
-    const result = await post("api/route", { text });
-    renderRouteComparison("route-result", result);
-    message("query-message", "Маршрут проверен без выполнения запроса. Классификатор модели не вызывался. Проверка охватывает правила и команды управления Bridge; специальные команды музыки и контекст диалога здесь не моделируются.");
-  } catch (error) { message("query-message", error.message, true); }
-  finally { setQueryBusy(false); }
 }
 async function decideQuery(event) {
   event.preventDefault();
@@ -585,7 +282,7 @@ async function executeQuery(event) {
     const result = await post("api/query", payload, 180000);
     saveQueryDialog(result.dialog_id || "");
     Object.assign(reply, { text: result.answer || "Запрос завершён без текстового ответа.", status: "", retry: "", route: result.route, elapsed_ms: result.elapsed_ms, time: new Date().toISOString(), playback: result.playback, playback_simulated: result.playback_simulated });
-    loadStatus(); loadConfig(false);
+    loadStatus();
   } catch (error) {
     state.queryExpired = error.message.includes("unknown or expired dialog_id");
     reply.status = "error";
@@ -602,16 +299,6 @@ async function executeQuery(event) {
     setQueryBusy(false); saveChat();
     if (nearBottom) scroll.scrollTop = scroll.scrollHeight;
   }
-}
-async function airPlayAction(action) {
-  if (state.airplayBusy) return;
-  state.airplayBusy = true; renderAirPlay(state.status?.airplay); message("airplay-message", "Отправляем команду…");
-  try {
-    const result = await post("api/airplay", { action });
-    if (state.status) state.status.airplay = result.airplay;
-    message("airplay-message", result.message || "Команда выполнена.");
-  } catch (error) { message("airplay-message", error.message, true); }
-  finally { state.airplayBusy = false; renderAirPlay(state.status?.airplay); }
 }
 function renderHistory(items) {
   const list = byId("history-items");
@@ -771,7 +458,7 @@ async function loadLogs() {
     if (logState.paused) return;
     appendLogs(data);
     if (data.version) byId("version").textContent = "Версия " + data.version;
-    byId("limit").textContent = data.truncated ? "Начало журнала уже вышло за лимит 1 МиБ. Скачайте файл сейчас; полный сервисный журнал остаётся на колонке." : "Доступны события с запуска Bridge, до 1 МиБ. Файл содержит журнал, версию и текущее состояние AirPlay.";
+    byId("limit").textContent = data.truncated ? "Начало журнала уже вышло за лимит 1 МиБ. Скачайте файл сейчас; полный сервисный журнал остаётся на колонке." : "Доступны события с запуска Bridge, до 1 МиБ. Файл содержит журнал, версию и текущее состояние Bridge.";
     byId("connection").classList.remove("error");
     byId("connection").textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU") + ". Новые события появляются автоматически.";
   } catch (error) { if (!logState.paused) { byId("connection").classList.add("error"); byId("connection").textContent = error.message + " Панель попробует снова."; } }
@@ -784,8 +471,6 @@ function navigate() {
   for (const id of Object.keys(pageNames)) byId(id).hidden = id !== page;
   document.querySelectorAll(".nav-link").forEach(link => { const active = link.hash === "#" + page; link.classList.toggle("active", active); if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); });
   byId("page-title").textContent = pageNames[page]; document.title = pageNames[page] + " — Quasar Bridge";
-  if (page === "settings") loadConfig();
-  if (page === "routing") loadRouting();
   if (page === "account") loadAccount();
   if (page === "history") loadHistory();
   if (page === "logs") loadLogs();
@@ -797,18 +482,9 @@ function navigate() {
 }
 document.querySelector(".skip-link").addEventListener("click", event => { event.preventDefault(); byId("content").focus(); });
 byId("refresh-status").addEventListener("click", () => loadStatus(true));
-byId("refresh-config").addEventListener("click", () => { message("config-message"); loadConfig(); });
-byId("settings-search").addEventListener("input", filterSettings);
-byId("settings-form").addEventListener("submit", saveConfig);
-byId("discard-config").addEventListener("click", () => { state.drafts.clear(); renderSettings(); message("config-message", "Несохранённые правки отменены."); });
-byId("reload-config").addEventListener("click", () => applyConfig("reload"));
-byId("restart-config").addEventListener("click", () => { byId("restart-confirmation").hidden = false; byId("confirm-restart").focus(); });
-byId("cancel-restart").addEventListener("click", () => { byId("restart-confirmation").hidden = true; byId("restart-config").focus(); });
-byId("confirm-restart").addEventListener("click", () => applyConfig("restart"));
 byId("query-form").addEventListener("submit", executeQuery);
 byId("decide-query").addEventListener("click", decideQuery);
-byId("preview-query").addEventListener("click", previewQuery);
-byId("query-text").addEventListener("input", () => { sizeQueryInput(); saveChat(); byId("decision-section").hidden = true; byId("route-result").hidden = true; message("query-message"); message("chat-feedback"); });
+byId("query-text").addEventListener("input", () => { sizeQueryInput(); saveChat(); byId("decision-section").hidden = true; message("query-message"); message("chat-feedback"); });
 byId("query-text").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); byId("query-form").requestSubmit(); }
 });
@@ -818,14 +494,11 @@ byId("new-query-dialog").addEventListener("click", () => {
   saveQueryDialog("");
   state.queryMessages = []; state.queryExpired = false;
   byId("chat-messages").replaceChildren(); byId("chat-empty").hidden = false;
-  byId("decision-section").hidden = true; byId("route-result").hidden = true;
+  byId("decision-section").hidden = true;
   message("query-message"); message("chat-feedback");
   setQueryBusy(false); saveChat();
   byId("query-text").focus();
 });
-document.querySelectorAll("[data-airplay]").forEach(button => button.addEventListener("click", () => airPlayAction(button.dataset.airplay)));
-byId("volume-level").addEventListener("input", () => { byId("volume-value").value = byId("volume-level").value + "%"; });
-byId("set-volume").addEventListener("click", () => airPlayAction("volume:" + byId("volume-level").value));
 byId("history-form").addEventListener("submit", loadHistory);
 byId("history-filter-toggle").addEventListener("click", event => {
   const toggle = event.currentTarget;
@@ -834,15 +507,11 @@ byId("history-filter-toggle").addEventListener("click", event => {
 byId("pause").addEventListener("click", () => { logState.paused = !logState.paused; byId("pause").textContent = logState.paused ? "Продолжить обновление" : "Приостановить обновление"; byId("pause").setAttribute("aria-pressed", String(logState.paused)); if (logState.paused) byId("connection").textContent = "Обновление страницы приостановлено. Bridge продолжает записывать события."; else loadLogs(); });
 byId("log-search").addEventListener("input", filterLogs);
 byId("log-level").addEventListener("change", filterLogs);
-document.querySelectorAll("[data-settings-filter]").forEach(link => link.addEventListener("click", () => { byId("settings-search").value = link.dataset.settingsFilter; filterSettings(); }));
 window.addEventListener("hashchange", navigate);
-window.addEventListener("beforeunload", event => { if (dirtySettings().length) { event.preventDefault(); event.returnValue = ""; } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadStatus(); loadLogs(); } });
-setupRouting();
 setupAccount();
 restoreChat();
 loadStatus();
-if (location.hash !== "#settings") loadConfig();
 navigate();
 window.setInterval(() => { if (!document.hidden) loadStatus(); }, 5000);
 window.setInterval(loadLogs, 1500);

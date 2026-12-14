@@ -35,7 +35,6 @@ type diagnosticsConfig struct {
 type config struct {
 	Claim              claim.Config             `json:"claim"`
 	Assist             assist.Config            `json:"assist"`
-	AirPlay            airPlayConfig            `json:"airplay"`
 	Diagnostics        diagnosticsConfig        `json:"diagnostics"`
 	DialogueContext    dialogue.Config          `json:"dialogue_context"`
 	LocalProgress      progressConfig           `json:"local_progress"`
@@ -62,6 +61,9 @@ type config struct {
 	HomeWarmArea       string                   `json:"home_warm_area"`
 	ListenAfterReply   bool                     `json:"listen_after_reply"`
 	Routing            bridge.RoutingConfig     `json:"routing"`
+	// Removed features: existing configuration files may still contain these
+	// sections. They are accepted and ignored so an upgrade does not reject them.
+	LegacyAirPlay any `json:"airplay,omitempty"`
 }
 
 func readConfig(path string) (config, error) {
@@ -238,10 +240,6 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		return cfg, err
 	}
 	if err := cfg.ConversationLog.Validate(); err != nil {
-		return cfg, err
-	}
-	cfg.AirPlay.defaults()
-	if _, err := cfg.AirPlay.receiverConfig(); err != nil {
 		return cfg, err
 	}
 	if _, err := bridge.CompileRouting(cfg.Routing); err != nil {

@@ -132,7 +132,7 @@ func TestDiagnosticsExposeLoggerAndLiveStateWithoutReadingConfig(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &first); err != nil || response.Code != 200 {
 		t.Fatalf("response=%s error=%v", response.Body, err)
 	}
-	if !strings.Contains(first.Text, "RTSP SETUP parameters") || first.AirPlay["connected"] != false || first.Run == "" {
+	if !strings.Contains(first.Text, "RTSP SETUP parameters") || first.Status["connected"] != false || first.Run == "" {
 		t.Fatalf("missing log or live state: %+v", first)
 	}
 	connected = true
@@ -142,7 +142,7 @@ func TestDiagnosticsExposeLoggerAndLiveStateWithoutReadingConfig(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &next); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(next.Text, "SETUP parameters") || !strings.Contains(next.Text, "response status=200") || next.AirPlay["connected"] != true {
+	if strings.Contains(next.Text, "SETUP parameters") || !strings.Contains(next.Text, "response status=200") || next.Status["connected"] != true {
 		t.Fatalf("incremental response or live status lost: %+v", next)
 	}
 	response = diagnosticRequest(mux, "/diagnostics/logs?run=previous-process&after="+strconv.FormatInt(next.Cursor, 10))

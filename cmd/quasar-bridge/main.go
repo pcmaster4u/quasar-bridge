@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -223,17 +222,6 @@ func main() {
 		slog.Error("claim configuration rejected", "error", err)
 		os.Exit(1)
 	}
-	// Recovery is a direct command path, independent of assistant tool settings
-	// and of the availability of either the classifier or the dialogue model.
-	engine.Recovery = func(ctx context.Context, action string) (string, error) {
-		if _, err := update.New(*path).Recover(ctx, action); err != nil {
-			return "", err
-		}
-		if action == "observe" {
-			return "Режим наблюдения сохранён. Перезапуск Bridge запланирован после этого ответа. После перезапуска запросы будут идти в Яндекс.", nil
-		}
-		return "Аварийный откат запланирован после этого ответа. После успешного восстановления подключения к Яндексу колонка перезагрузится.", nil
-	}
 	configuration := &configurationControl{path: *path, active: cfg, engine: engine, logs: logs}
 	if cfg.LLMAPI == "chatgpt" {
 		lc.SubscriptionModel = configuration.activeModel
@@ -258,25 +246,6 @@ func main() {
 		}
 		return client.Query(ctx, text)
 	}
-	configuration.restart = func(ctx context.Context) (any, error) { return update.New(*path).Restart(ctx) }
-	engine.Configuration = cfg.AssistantTools.Enabled && cfg.AssistantTools.Configuration
-	if cfg.Mode == "hybrid" {
-		engine.Diagnostics = configuration.SetDiagnosticsNetworkAccess
-	}
-	var airPlay *airPlayControl
-	cleanupAirPlay := sync.OnceFunc(func() { shutdownAirPlay(stop, airPlay) })
-	defer cleanupAirPlay()
-	if cfg.Mode == "hybrid" {
-		airPlay, err = newAirPlayControl(ctx, cfg.AirPlay)
-		if err != nil {
-			slog.Error("AirPlay configuration rejected", "error", err)
-			os.Exit(1)
-		}
-		if airPlay != nil {
-			engine.AirPlay = airPlay
-		}
-	}
-	var musicQueue *assistant.MusicQueue
 	var hc *home.Controller
 	if endpoint := os.Getenv("QUASAR_HOME_MCP_URL"); endpoint != "" {
 		hc = &home.Controller{Tools: &home.MCP{URL: endpoint}, Planner: lc}
@@ -294,34 +263,7 @@ func main() {
 			}
 			return c
 		}
-		reader := assistant.NewWebReader(cfg.AssistantTools)
-		if cfg.AssistantTools.PlaySound && cfg.AssistantTools.Web {
-			base := musicBaseURL(cfg)
-			if base == "" && *query != "" {
-				// Query captures playback without opening a queue server.
-				base = "https://query.invalid"
-			}
-			if base != "" {
-				var err error
-				musicQueue, err = assistant.NewMusicQueue(base, reader)
-				if err != nil {
-					slog.Error("music queue configuration rejected", "error", err)
-					os.Exit(1)
-				}
-			} else {
-				slog.Warn("music playback needs assistant_tools.music_base_url reachable by the speaker")
-			}
-		}
-		var musicPlayback *assistant.MusicPlayback
-		if musicQueue != nil {
-			musicPlayback = assistant.NewMusicPlayback(musicQueue)
-			engine.Playback = musicPlayback
-		}
-		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, WebReader: reader, Playback: musicPlayback, TTSMarkup: cfg.LLMTTSMarkup}
-		if airPlay != nil {
-			tools.AirPlay = airPlay
-		}
-		engine.Music = tools
+		tools := &assistant.Tools{Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
 		go snapshot.Run(ctx)
 		engine.Assistant = &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
@@ -357,7 +299,7 @@ func main() {
 			fmt.Printf("LLM: ok; Home Assistant: %d entities\n", len(entities))
 			return
 		}
-		r, err := resolveQuery(ctx, engine, musicQueue, *query, func(ctx context.Context, text string) (string, error) { return yandexQuery(ctx, text, nil) })
+		r, err := resolveQuery(ctx, engine, *query, func(ctx context.Context, text string) (string, error) { return yandexQuery(ctx, text, nil) })
 		if err != nil {
 			slog.Error("query failed", "route", r.Route, "error", err)
 			os.Exit(1)
@@ -405,9 +347,6 @@ func main() {
 		}
 	}
 	mux := http.NewServeMux()
-	if musicQueue != nil {
-		mux.Handle("/music-stream/", musicQueue)
-	}
 	mcpConfigured := 0
 	if cfg.Mode == "hybrid" && cfg.AssistantTools.Enabled {
 		for _, server := range cfg.AssistantTools.MCPServers {
@@ -420,7 +359,7 @@ func main() {
 	var panel *diagnosticsListener
 	status := func() map[string]any {
 		state := engine.RoutingStatus()
-		return map[string]any{"status": "ok", "mode": cfg.Mode, "airplay": airPlayHealth(airPlay), "client_frames": clientCount.Load(), "server_frames": serverCount.Load(), "routing_revision": state.Revision, "routing_rules": state.ActiveRules, "routing_classifier_enabled": state.ClassifierEnabled, "routing_default_route": state.DefaultRoute, "conversation_log_enabled": logs.Enabled(), "conversation_log_failures": logs.Failures(), "assistant_tools_enabled": cfg.AssistantTools.Enabled, "dialogue_context_enabled": cfg.DialogueContext.Enabled && cfg.Mode == "hybrid", "home_assistant_enabled": hc != nil && cfg.Mode == "hybrid", "mcp_servers_configured": mcpConfigured, "music_playback_enabled": musicQueue != nil, "speaker_subscriptions": subscriptions.Snapshot()}
+		return map[string]any{"status": "ok", "mode": cfg.Mode, "client_frames": clientCount.Load(), "server_frames": serverCount.Load(), "routing_revision": state.Revision, "routing_rules": state.ActiveRules, "routing_classifier_enabled": state.ClassifierEnabled, "routing_default_route": state.DefaultRoute, "conversation_log_enabled": logs.Enabled(), "conversation_log_failures": logs.Failures(), "assistant_tools_enabled": cfg.AssistantTools.Enabled, "dialogue_context_enabled": cfg.DialogueContext.Enabled && cfg.Mode == "hybrid", "home_assistant_enabled": hc != nil && cfg.Mode == "hybrid", "mcp_servers_configured": mcpConfigured, "speaker_subscriptions": subscriptions.Snapshot()}
 	}
 	localSpeaker := readSpeakerInfo(*speakerConfig, "/proc/cmdline")
 	panelStatus := func() map[string]any {
@@ -436,9 +375,9 @@ func main() {
 		result["diagnostics"] = map[string]any{"network_access": configuration.diagnosticsNetworkAccess(), "port": cfg.Diagnostics.Port, "address": panel.Address()}
 		return result
 	}
-	panelControl := diagnosticControl{ChatGPT: &panelChatGPT{store: chatgpt.Store{Path: cfg.LLMChatGPTAuthFile}}, Configuration: configuration, Engine: engine, Logs: logs, MusicQueue: musicQueue, Status: panelStatus, AirPlay: airPlay, Network: configuration.diagnosticsNetworkAccess, QueryBusy: new(atomic.Bool), YandexQuery: yandexQuery, Dialogs: newQueryDialogs(time.Duration(cfg.DialogueContext.TTLSeconds) * time.Second)}
+	panelControl := diagnosticControl{ChatGPT: &panelChatGPT{store: chatgpt.Store{Path: cfg.LLMChatGPTAuthFile}}, Configuration: configuration, Engine: engine, Logs: logs, Status: panelStatus, Network: configuration.diagnosticsNetworkAccess, QueryBusy: new(atomic.Bool), YandexQuery: yandexQuery, Dialogs: newQueryDialogs(time.Duration(cfg.DialogueContext.TTLSeconds) * time.Second)}
 	registerPanel := func(m *http.ServeMux) {
-		registerDiagnostics(m, diagnosticLogs, func() map[string]any { return airPlayHealth(airPlay) }, configuration.diagnosticsNetworkAccess)
+		registerDiagnostics(m, diagnosticLogs, status, configuration.diagnosticsNetworkAccess)
 		registerDiagnosticsAPI(m, panelControl)
 	}
 	registerPanel(mux)
@@ -488,7 +427,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-reloads:
-				if _, err := configuration.Apply(ctx, "reload"); err != nil {
+				if err := configuration.Reload(ctx); err != nil {
 					slog.Warn("routing_reload_rejected", "error", err)
 					continue
 				}
@@ -505,7 +444,7 @@ func main() {
 		_ = panel.Shutdown(shutdownCtx)
 	}()
 	slog.Info("listening", "address", cfg.Listen, "mode", cfg.Mode, "routing_revision", engine.RoutingStatus().Revision)
-	err = serveBridgeHTTPWithDiagnostics(server, cfg.TLSCert, cfg.TLSKey, cleanupAirPlay, panel, cfg.Diagnostics.NetworkAccess, func() { close(listenersReady) })
+	err = serveBridgeHTTPWithDiagnostics(server, cfg.TLSCert, cfg.TLSKey, func() {}, panel, cfg.Diagnostics.NetworkAccess, func() { close(listenersReady) })
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("listener failed")
 		os.Exit(1)

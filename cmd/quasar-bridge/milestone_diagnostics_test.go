@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -104,7 +103,7 @@ func TestMilestoneDiagnosticsQueryCapturesSound(t *testing.T) {
 	if report.Route != "llm" || report.Answer != "Готово." || report.ElapsedMS < 0 {
 		t.Errorf("query lost its route or leaked TTS markup: %s", response.Body)
 	}
-	if !report.PlaybackSimulated || len(report.Playback) != 1 || report.Playback[0].Request != (sound.Request{Sound: "notification"}) || len(report.Playback[0].Tracks) != 0 {
+	if !report.PlaybackSimulated || len(report.Playback) != 1 || report.Playback[0].Request != (sound.Request{Sound: "notification"}) {
 		t.Errorf("dashboard did not report the simulated signal: %s", response.Body)
 	}
 	if calls.Load() != 2 {
@@ -123,80 +122,4 @@ func TestMilestoneDiagnosticsQueryCapturesSound(t *testing.T) {
 	}
 }
 
-// The real music shortcut must return original sources, rather than only its
-// internal queue URL, while requiring no physical speaker or LLM connection.
-func TestMilestoneDiagnosticsQueryCapturesMusic(t *testing.T) {
-	const source = "https://music.example/song.mp3?edition=2"
-	reader := assistant.NewWebReader(assistant.DefaultConfig())
-	queue, err := assistant.NewMusicQueue("https://bridge.example", reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	liveTracks := []assistant.WebLink{{URL: "https://music.example/live.mp3", Title: "Live track"}}
-	var liveQueues []string
-	for range 16 {
-		stream, err := queue.Register(liveTracks)
-		if err != nil {
-			t.Fatal(err)
-		}
-		liveQueues = append(liveQueues, stream)
-	}
-	player := assistant.NewMusicPlayback(queue)
-	tools := &assistant.Tools{Config: assistant.Config{Web: true, PlaySound: true}, WebReader: reader, Playback: player}
-	engine := &bridge.Engine{Music: tools, Playback: player}
-	if err := engine.SetRouting(bridge.DefaultRoutingConfig()); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	registerDiagnosticsAPI(mux, diagnosticControl{Engine: engine, MusicQueue: queue})
-	for i := range 20 {
-		response := diagnosticAPIRequest(mux, "POST", "query", `{"text":"Включи музыку с `+source+`"}`, "application/json")
-		var report struct {
-			Route             string          `json:"route"`
-			Answer            string          `json:"answer"`
-			Playback          []queryPlayback `json:"playback"`
-			PlaybackSimulated bool            `json:"playback_simulated"`
-		}
-		if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || response.Code != http.StatusOK || report.Route != "music" || report.Answer != "Включаю музыку." {
-			t.Fatalf("direct music query %d failed with a full live queue: status=%d body=%s error=%v", i+1, response.Code, response.Body, err)
-		}
-		if !report.PlaybackSimulated || len(report.Playback) != 1 {
-			t.Fatalf("missing simulated music playback: %s", response.Body)
-		}
-		played := report.Playback[0]
-		if played.StreamID == "" || !strings.HasPrefix(played.URL, "https://bridge.example/music-stream/") || len(played.Tracks) != 1 || played.Tracks[0].URL != source {
-			t.Fatalf("lost original source or queue identity: %+v", played)
-		}
-	}
-	for _, stream := range liveQueues {
-		if got, err := queue.Tracks(stream); err != nil || !slices.Equal(got, liveTracks) {
-			t.Fatalf("diagnostic query changed a live queue: tracks=%+v error=%v", got, err)
-		}
-	}
-	if _, err := queue.Register(liveTracks); err == nil {
-		t.Fatal("diagnostic query removed a live queue entry")
-	}
-}
 
-// A sound request may reference an existing live queue: read its metadata
-// without copying it into the isolated queue or deleting the real entry.
-func TestResolveQueryReadsExistingQueueSources(t *testing.T) {
-	queue, err := assistant.NewMusicQueue("https://bridge.example", assistant.NewWebReader(assistant.DefaultConfig()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tracks := []assistant.WebLink{{URL: "https://music.example/live.mp3", Title: "Live track"}}
-	stream, err := queue.Register(tracks)
-	if err != nil {
-		t.Fatal(err)
-	}
-	report, err := resolveQuery(t.Context(), queryResolverFunc(func(ctx context.Context, _ string) (bridge.Resolution, error) {
-		return bridge.Resolution{Route: "llm", Answer: "Готово."}, sound.Play(ctx, sound.Request{URL: stream})
-	}), queue, "Повтори этот звук", nil)
-	if err != nil || !report.PlaybackSimulated || len(report.Playback) != 1 || !slices.Equal(report.Playback[0].Tracks, tracks) {
-		t.Fatalf("existing queue sources were lost: report=%+v error=%v", report, err)
-	}
-	if got, err := queue.Tracks(stream); err != nil || !slices.Equal(got, tracks) {
-		t.Fatalf("diagnostic sound changed a live queue: tracks=%+v error=%v", got, err)
-	}
-}

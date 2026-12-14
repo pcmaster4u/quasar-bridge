@@ -1,8 +1,6 @@
 package assistant
 
 import (
-	"strings"
-
 	"quasarbridge/internal/llm"
 )
 
@@ -13,29 +11,5 @@ func defaultToolPrompt(profile string, tools []llm.Tool) string {
 		return toolPrompt
 	}
 	prompt := compactToolPrompt
-	has := func(name string) bool {
-		for _, t := range tools {
-			if t.Function.Name == name {
-				return true
-			}
-		}
-		return false
-	}
-	// Keep the full operational and safety instructions when those capabilities
-	// are available. No custom system prompt is shortened or replaced.
-	if has("get_quasar_bridge_config") {
-		prompt += "\n" + strings.TrimPrefix(configurationPrompt, routingPrompt)
-	}
-	if has("get_quasar_bridge_routing") {
-		prompt += "\n" + routingPrompt
-	}
-	_, music, _ := strings.Cut(toolPrompt, "Когда просят включить музыку с сайта")
-	music, airplay, _ := strings.Cut(music, "Если доступны инструменты AirPlay")
-	if has("play_music") {
-		prompt += "\nКогда просят включить музыку с сайта" + music
-	}
-	if has("get_airplay_status") {
-		prompt += "\nЕсли доступны инструменты AirPlay" + airplay
-	}
 	return prompt
 }

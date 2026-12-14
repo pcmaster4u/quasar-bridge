@@ -44,7 +44,6 @@ func TestAgentExecutesToolAndReturnsModelAnswer(t *testing.T) {
 	}))
 	defer server.Close()
 	config := DefaultConfig()
-	config.Web = false
 	config.History = false
 	agent := Agent{Client: &llm.Client{BaseURL: server.URL}, Tools: &Tools{Config: config}, MaxRounds: 2, MaxCalls: 2}
 	got, err := agent.Complete(t.Context(), []llm.Message{{Role: "system", Content: "Ты голосовой помощник"}, {Role: "user", Content: "время"}}, false)
@@ -60,7 +59,6 @@ func (f chatFunc) Chat(ctx context.Context, m []llm.Message, t []llm.Tool) (llm.
 }
 func TestAgentRejectsCallsAfterBudgetAndDisabledTool(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Web = false
 	cfg.History = false
 	tools := &Tools{Config: cfg}
 	if _, err := tools.Call(t.Context(), "read_webpage", `{"url":"https://example.org"}`); err == nil {

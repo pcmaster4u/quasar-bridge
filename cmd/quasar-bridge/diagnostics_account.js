@@ -63,7 +63,7 @@ async function applyAccountModel(event) {
     const result = await post("api/chatgpt/model", { model, expected_model: modelCatalog.saved }, 65000);
     Object.assign(modelCatalog, result);
     message("model-message", "Для следующих запросов выбрана модель " + result.active + ".");
-    await Promise.all([loadStatus(), loadConfig(false)]);
+    await loadStatus();
   } catch (error) {
     if (error.status === 409 || error.status === 422) clearModelCatalog("Обновите список моделей");
     message("model-message", error.message, true);

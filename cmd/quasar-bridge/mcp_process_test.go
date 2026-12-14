@@ -30,15 +30,14 @@ func TestCustomMCPProcess(t *testing.T) {
 		return
 	}
 	for _, apiName := range []string{"chat_completions", "responses"} {
-		t.Run(apiName, func(t *testing.T) { testCustomMCPProcess(t, apiName, nil, false) })
-		t.Run(apiName+"/airplay_disabled", func(t *testing.T) { testCustomMCPProcess(t, apiName, nil, true) })
+		t.Run(apiName, func(t *testing.T) { testCustomMCPProcess(t, apiName, nil) })
 	}
 	t.Run("chat_parameters", func(t *testing.T) {
-		testCustomMCPProcess(t, "chat_completions", map[string]any{"temperature": nil, "response_format": nil, "chat_template_kwargs": nil}, false)
+		testCustomMCPProcess(t, "chat_completions", map[string]any{"temperature": nil, "response_format": nil, "chat_template_kwargs": nil})
 	})
 }
 
-func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[string]any, airPlayDisabled bool) {
+func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[string]any) {
 	t.Helper()
 	var toolCalls, llmCalls atomic.Int64
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
@@ -74,7 +73,7 @@ func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[strin
 				for _, tool := range request.Tools {
 					tools = append(tools, llm.Tool{Type: tool.Type, Function: llm.Function{Name: tool.Name}})
 				}
-				name := mcpProcessTool(t, tools, airPlayDisabled)
+				name := mcpProcessTool(t, tools)
 				if name == "" {
 					return
 				}
@@ -114,7 +113,7 @@ func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[strin
 		}
 		var message llm.Message
 		if llmCalls.Add(1) == 1 {
-			name := mcpProcessTool(t, request.Tools, airPlayDisabled)
+			name := mcpProcessTool(t, request.Tools)
 			if name == "" {
 				return
 			}
@@ -130,7 +129,7 @@ func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[strin
 		_, _ = w.Write(body)
 	}))
 	defer api.Close()
-	body, _ := json.Marshal(map[string]any{"mode": "hybrid", "airplay": map[string]any{"disabled": airPlayDisabled}, "llm_api": apiName, "llm_chat_parameters": chatParameters, "llm_base_url": api.URL + "/v1", "llm_model": "fixture", "assistant_tools": map[string]any{"enabled": true, "web": false, "history": false, "time": false, "updates": false, "mcp_servers": []any{map[string]any{"name": "fixture", "url": mcpAPI.URL}}}})
+	body, _ := json.Marshal(map[string]any{"mode": "hybrid", "llm_api": apiName, "llm_chat_parameters": chatParameters, "llm_base_url": api.URL + "/v1", "llm_model": "fixture", "assistant_tools": map[string]any{"enabled": true, "web": false, "history": false, "time": false, "updates": false, "mcp_servers": []any{map[string]any{"name": "fixture", "url": mcpAPI.URL}}}})
 	path := configFile(t, string(body))
 	for _, action := range []string{"check-mcp", "query"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -159,22 +158,11 @@ func testCustomMCPProcess(t *testing.T, apiName string, chatParameters map[strin
 }
 
 // Inspect both API catalogs by name, independently of built-in/MCP ordering.
-func mcpProcessTool(t *testing.T, tools []llm.Tool, airPlayDisabled bool) string {
+func mcpProcessTool(t *testing.T, tools []llm.Tool) string {
 	t.Helper()
 	expected := map[string]bool{"search_tts_catalog": true}
-	for _, name := range []string{"get_quasar_bridge_config", "set_quasar_bridge_config", "apply_quasar_bridge_config"} {
-		expected[name] = true
-	}
-	for _, name := range []string{"get_quasar_bridge_routing", "set_quasar_bridge_routing_rule", "control_quasar_bridge_routing_rule", "test_quasar_bridge_routing", "configure_quasar_bridge_routing"} {
-		expected[name] = true
-	}
-	if !airPlayDisabled {
-		for _, name := range []string{"get_airplay_status", "control_airplay", "control_airplay_playback", "set_airplay_volume"} {
-			expected[name] = true
-		}
-	}
 	if len(tools) != len(expected)+1 {
-		t.Errorf("unexpected tool count with airplay.disabled=%v: %+v", airPlayDisabled, tools)
+		t.Errorf("unexpected tool count: %+v", tools)
 		return ""
 	}
 	var mcpName string
@@ -194,7 +182,7 @@ func mcpProcessTool(t *testing.T, tools []llm.Tool, airPlayDisabled bool) string
 		}
 	}
 	if mcpName == "" || len(expected) != 0 {
-		t.Errorf("missing MCP or AirPlay tools: MCP=%q missing=%v", mcpName, expected)
+		t.Errorf("missing MCP or built-in tools: MCP=%q missing=%v", mcpName, expected)
 		return ""
 	}
 	return mcpName

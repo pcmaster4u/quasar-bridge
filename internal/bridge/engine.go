@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"quasarbridge/internal/claim"
-	"quasarbridge/internal/configvoice"
 	"quasarbridge/internal/dialogue"
 	"strings"
 	"sync"
@@ -13,9 +12,6 @@ import (
 	"time"
 
 	"quasarbridge/internal/llm"
-	"quasarbridge/internal/playback"
-	"quasarbridge/internal/reply"
-	"quasarbridge/internal/webaddress"
 )
 
 const defaultSystemPrompt = "Ты голосовой помощник пользователя. Отвечай по-русски, кратко и по существу, обычно до трёх предложений. Ответ будет прочитан вслух: без Markdown и служебных рассуждений. Выполняй внешние действия только доступными инструментами по явному запросу пользователя. Не заявляй о выполнении действий без успешного результата инструмента; если инструмента нет, прямо скажи об этом. Для Home Assistant есть отдельный обработчик умного дома."
@@ -26,30 +22,16 @@ type Completer interface {
 type HomeHandler interface {
 	Handle(context.Context, string) (string, error)
 }
-type PlaybackController interface {
-	Active(context.Context) bool
-	Control(context.Context, string) (string, error)
-}
-type MusicStarter interface {
-	CanStartMusic(string) bool
-	StartMusic(context.Context, string) (string, error)
-}
 type Engine struct {
-	Claimer       claim.Claimer
-	ClaimMode     string
-	Configuration bool
-	Recovery      func(context.Context, string) (string, error)
-	SystemPrompt  string
-	Diagnostics   func(context.Context, bool) (string, error)
-	AirPlay       AirPlayController
-	LLM           Completer
-	Assistant     Completer
-	Home          HomeHandler
-	Assist        AssistHandler
-	Playback      PlaybackController
-	Music         MusicStarter
-	Dialogue      *dialogue.Store
-	TTSMarkup     bool
+	Claimer      claim.Claimer
+	ClaimMode    string
+	SystemPrompt string
+	LLM          Completer
+	Assistant    Completer
+	Home         HomeHandler
+	Assist       AssistHandler
+	Dialogue     *dialogue.Store
+	TTSMarkup    bool
 	// StripPrefixes are model addresses removed only from outbound requests.
 	// An empty list disables stripping.
 	StripPrefixes []string
@@ -113,76 +95,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 	switch route {
 	case "assist":
 		return e.resolveAssist(ctx, text, ticket)
-	case "diagnostics":
-		enabled, ok := configvoice.DiagnosticsCommand(text)
-		if !ok || e.Diagnostics == nil {
-			return result, errors.New("live diagnostics control is unavailable")
-		}
-		answer, err := e.Diagnostics(ctx, enabled)
-		result.Answer = answer
-		return result, err
-	case "recovery":
-		action := configvoice.RecoveryAction(text)
-		if action == "" || e.Recovery == nil {
-			return result, errors.New("emergency recovery is unavailable")
-		}
-		answer, err := e.Recovery(ctx, action)
-		if err == nil {
-			reply.SuppressListening(ctx)
-		}
-		result.Answer = answer
-		return result, err
-	case "airplay":
-		if e.AirPlay == nil {
-			return Resolution{Route: "yandex"}, nil
-		}
-		action := airPlayCommand(text)
-		if decision.Source == "airplay_media" {
-			controller, ok := e.AirPlay.(AirPlayMediaController)
-			if !ok || !controller.Active(ctx) {
-				return Resolution{Route: "yandex"}, nil
-			}
-			action = airPlayMediaCommand(text)
-			if action == "" {
-				return result, errors.New("unknown AirPlay media control")
-			}
-			answer, err := controller.ControlMedia(ctx, action)
-			result.Answer = answer
-			return result, err
-		}
-		if action == "" {
-			return result, errors.New("unknown AirPlay control")
-		}
-		answer, err := e.AirPlay.Control(ctx, action)
-		if err == nil && action == "start" {
-			reply.SuppressListening(ctx)
-		}
-		result.Answer = answer
-		return result, err
-	case "music":
-		if e.Music == nil {
-			return result, errors.New("music playback is unavailable")
-		}
-		answer, err := e.Music.StartMusic(ctx, text)
-		if !e.dialogue().Current(ctx, ticket) {
-			return result, context.Canceled
-		}
-		result.Answer = answer
-		return result, err
-	case "playback":
-		if e.Playback == nil {
-			return Resolution{Route: "yandex"}, nil
-		}
-		action := playback.Command(text)
-		if action == "" {
-			return result, errors.New("unknown playback control")
-		}
-		answer, err := e.Playback.Control(ctx, action)
-		if !e.dialogue().Current(ctx, ticket) {
-			return result, context.Canceled
-		}
-		result.Answer = answer
-		return result, err
 	case "home":
 		if e.Home == nil {
 			return Resolution{Route: "yandex"}, nil
@@ -209,9 +121,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 	}
 }
 func (e *Engine) Fallback(ctx context.Context, text string) (Resolution, error) {
-	if strings.Contains(strings.ToLower(text), "сайт") || webaddress.MusicRequest(text) {
-		text = webaddress.Normalize(text)
-	}
 	r := Resolution{Route: "llm"}
 	if e.LLM == nil && e.Assistant == nil {
 		return r, errors.New("LLM is not configured")
@@ -317,35 +226,14 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 	}()
 	awaitingHomeReply := snapshot.Route == "home" && e.dialogue().TakeHomeQuestion(ctx, ticket)
 	p := e.policy()
-	if configvoice.RecoveryAction(text) != "" {
-		return RouteDecision{Route: "recovery", Source: "bridge_recovery"}
-	}
-	if _, ok := configvoice.DiagnosticsCommand(text); ok {
-		return RouteDecision{Route: "diagnostics", Source: "bridge_diagnostics"}
-	}
-	if e.Configuration && configvoice.InConversation(text, snapshot.Messages) {
-		return RouteDecision{Route: "llm", Source: "bridge_configuration"}
-	}
-	if e.AirPlay != nil && airPlayCommand(text) != "" {
-		return RouteDecision{Route: "airplay", Source: "airplay"}
-	}
 	if isRetryCommand(text) {
 		return RouteDecision{Route: "llm", Source: "dialogue_retry"}
 	}
 	if dialogue.IsReset(text) {
 		return RouteDecision{Route: "llm", Source: "dialogue_reset"}
 	}
-	if controller, ok := e.AirPlay.(AirPlayMediaController); ok && airPlayMediaCommand(text) != "" && controller.Active(ctx) {
-		return RouteDecision{Route: "airplay", Source: "airplay_media"}
-	}
-	if e.Playback != nil && playback.Command(text) != "" && e.Playback.Active(ctx) {
-		return RouteDecision{Route: "playback", Source: "playback"}
-	}
 	wakewordTag, _ := ctx.Value(wakewordTagKey{}).(string)
 	if d, ok := p.match(text, wakewordTag); ok {
-		if d.Route == "llm" && e.Music != nil && e.Music.CanStartMusic(text) {
-			d.Route = "music"
-		}
 		return d
 	}
 	if len(snapshot.Messages) > 0 && (awaitingHomeReply || dialogue.IsFollowup(text)) {

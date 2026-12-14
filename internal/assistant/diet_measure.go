@@ -84,17 +84,7 @@ func MeasureInput(ctx context.Context, t *Tools, baseParts map[string]string) (I
 		question = questionToolset(tools, t.Config.QuestionTools)
 	}
 	report.QuestionToolsChars = jsonChars(question.Definitions())
-	// Decompose the existing default prompt at stable capability boundaries.
-	common := strings.TrimPrefix(toolPrompt, configurationPrompt)
-	common, music, _ := strings.Cut(common, "Когда просят включить музыку с сайта")
-	music, airplay, _ := strings.Cut(music, "Если доступны инструменты AirPlay")
-	parts := map[string]string{
-		"assistant.routing":       routingPrompt,
-		"assistant.configuration": strings.TrimPrefix(configurationPrompt, routingPrompt),
-		"assistant.common":        common,
-		"assistant.music":         "Когда просят включить музыку с сайта" + music,
-		"assistant.airplay":       "Если доступны инструменты AirPlay" + airplay,
-	}
+	parts := map[string]string{"assistant.common": toolPrompt}
 	if strings.TrimSpace(t.Config.SystemPrompt) != "" {
 		parts = map[string]string{"assistant.custom": t.Config.SystemPrompt}
 	}

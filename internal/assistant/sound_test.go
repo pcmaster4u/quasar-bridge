@@ -127,7 +127,6 @@ func TestPlaySoundPropagatesPlayerError(t *testing.T) {
 func TestPlaySoundIsNotPrefetched(t *testing.T) {
 	tools := soundTools(t)
 	tools.Config.Time = false
-	tools.Config.Web = false
 	tools.Config.History = false
 	if calls := tools.InitialCalls("воспроизведи сигнал notification"); len(calls) != 0 {
 		t.Fatalf("playback was prefetched: %v", calls)
@@ -143,14 +142,6 @@ func TestPlaybackURLSkipsWebPrefetchAndKeepsClock(t *testing.T) {
 		calls := soundTools(t).InitialCalls(query)
 		if len(calls) != 1 || calls[0].Name != "current_time" {
 			t.Errorf("playback URL prefetched as webpage or clock lost: %v", calls)
-		}
-	}
-	for _, enabled := range []bool{true, false} {
-		tools := soundTools(t)
-		tools.Config.PlaySound = enabled
-		calls := tools.InitialCalls("прочитай страницу https://example.org/Test")
-		if len(calls) != 2 || calls[0].Name != "current_time" || calls[1].Name != "read_webpage" {
-			t.Errorf("ordinary page prefetch changed: %v", calls)
 		}
 	}
 }

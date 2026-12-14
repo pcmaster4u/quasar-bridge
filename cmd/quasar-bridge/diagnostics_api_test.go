@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	airplay "github.com/skrashevich/station-airplay"
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/journal"
@@ -40,47 +38,7 @@ func diagnosticAPIRequest(mux *http.ServeMux, method, path, body, contentType st
 	return w
 }
 
-func TestDiagnosticAPIValidatesBeforeSavingAndKeepsApplySeparate(t *testing.T) {
-	c := configurationFixture(t, `{"llm_model":"before","llm_base_url":"https://private.example/v1?token=private-secret","airplay":{"disabled":true}}`)
-	mux := http.NewServeMux()
-	registerDiagnosticsAPI(mux, diagnosticControl{Configuration: c})
-	for _, tc := range []struct{ body, contentType string }{
-		{`{"changes":{"llm_model":"invalid"}}`, "text/plain"},
-		{`{"changes":{"llm_model":"invalid"},"command":"sh"}`, "application/json"},
-		{`{"changes":{"llm_model":"invalid"}} {}`, "application/json"},
-		{`{"changes":{"tls_key":"private-secret"}}`, "application/json"},
-		{`{"changes":{"llm_model":"` + strings.Repeat("x", 256<<10) + `"}}`, "application/json"},
-	} {
-		response := diagnosticAPIRequest(mux, "POST", "config", tc.body, tc.contentType)
-		if response.Code < 400 || response.Header().Get("Content-Type") != "application/json" || !strings.Contains(response.Body.String(), `"error"`) {
-			t.Fatalf("invalid save accepted: status=%d body=%s", response.Code, response.Body)
-		}
-	}
-	raw, err := os.ReadFile(c.path)
-	if err != nil || !strings.Contains(string(raw), `"llm_model":"before"`) {
-		t.Fatalf("invalid requests changed configuration: %s %v", raw, err)
-	}
-	response := diagnosticAPIRequest(mux, "GET", "config", "", "")
-	if response.Code != 200 || strings.Contains(response.Body.String(), "private-secret") || strings.Contains(response.Body.String(), "private.example") {
-		t.Fatalf("safe catalog failed: status=%d body=%s", response.Code, response.Body)
-	}
-	response = diagnosticAPIRequest(mux, "POST", "config", `{"changes":{"routing.default_route":"llm"}}`, "application/json; charset=utf-8")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"saved"`) {
-		t.Fatalf("save failed: status=%d body=%s", response.Code, response.Body)
-	}
-	if c.engine.RoutingStatus().DefaultRoute != "yandex" {
-		t.Fatal("saving settings applied them without explicit reload")
-	}
-	response = diagnosticAPIRequest(mux, "POST", "apply", `{"action":"reload"}`, "application/json")
-	if response.Code != 200 || c.engine.RoutingStatus().DefaultRoute != "llm" {
-		t.Fatalf("reload failed: status=%d body=%s", response.Code, response.Body)
-	}
-	if response.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("management response may be cached")
-	}
-}
-
-func TestDiagnosticAPIPreviewDoesNotExecuteAndQueryIsBounded(t *testing.T) {
+func TestDiagnosticAPIQueryIsBounded(t *testing.T) {
 	c := configurationFixture(t, `{"mode":"hybrid","llm_base_url":"http://127.0.0.1:1/v1","llm_model":"fixture","airplay":{"disabled":true},"routing":{"rules":[],"default_route":"llm"}}`)
 	started, finish := make(chan struct{}), make(chan struct{})
 	c.engine.LLM = diagnosticCompleter(func(ctx context.Context, messages []llm.Message, structured bool) (string, error) {
@@ -106,15 +64,7 @@ func TestDiagnosticAPIPreviewDoesNotExecuteAndQueryIsBounded(t *testing.T) {
 			t.Fatalf("invalid query accepted: status=%d body=%s", response.Code, response.Body)
 		}
 	}
-	response := diagnosticAPIRequest(mux, "POST", "route", `{"text":"Проверка"}`, "application/json")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"classifier_called":false`) {
-		t.Fatalf("static preview failed: status=%d body=%s", response.Code, response.Body)
-	}
-	select {
-	case <-started:
-		t.Fatal("static preview contacted backend")
-	default:
-	}
+	var response *httptest.ResponseRecorder
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		done <- diagnosticAPIRequest(mux, "POST", "query", `{"text":"Проверка"}`, "application/json")
@@ -319,13 +269,6 @@ func TestDiagnosticAPIDecideUsesClassifierWithoutExecutingQuery(t *testing.T) {
 	if strings.Contains(response.Body.String(), `"answer"`) {
 		t.Fatal("live route returned a generated answer")
 	}
-
-	r := &fakeAirPlayReceiver{state: airplay.StateStopped}
-	c.engine.AirPlay = &airPlayControl{receiver: r, app: t.Context()}
-	response = diagnosticAPIRequest(mux, "POST", "decide", `{"text":"Включи AirPlay"}`, "application/json")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"source":"airplay"`) || r.state != airplay.StateStopped || r.starts != 0 {
-		t.Fatalf("special live route executed action or was not recognized: status=%d body=%s receiver=%+v", response.Code, response.Body, r)
-	}
 }
 
 func TestDiagnosticAPIDecidePreservesClassifierFallback(t *testing.T) {
@@ -362,7 +305,7 @@ func TestDiagnosticAPIHistoryUsesJournalAndValidatesLimits(t *testing.T) {
 	}
 }
 
-func TestDiagnosticAPICapabilitiesAndAirPlayUseRealControl(t *testing.T) {
+func TestDiagnosticAPICapabilitiesUseRealControl(t *testing.T) {
 	c := configurationFixture(t, `{"mode":"observe","airplay":{"disabled":true},"routing":{"rules":[],"default_route":"llm"}}`)
 	c.engine.LLM = diagnosticCompleter(func(_ context.Context, messages []llm.Message, structured bool) (string, error) {
 		if structured || messages[len(messages)-1].Content != "Проверка" {
@@ -370,63 +313,13 @@ func TestDiagnosticAPICapabilitiesAndAirPlayUseRealControl(t *testing.T) {
 		}
 		return "Ответ из backend.", nil
 	})
-	r := &fakeAirPlayReceiver{state: airplay.StateStopped}
 	mux := http.NewServeMux()
-	registerDiagnosticsAPI(mux, diagnosticControl{AirPlay: &airPlayControl{receiver: r, app: t.Context()}, Engine: c.engine, Status: func() map[string]any { return map[string]any{"mode": "observe", "client_frames": 7} }})
+	registerDiagnosticsAPI(mux, diagnosticControl{Engine: c.engine, Status: func() map[string]any { return map[string]any{"mode": "observe", "client_frames": 7} }})
 	response := diagnosticAPIRequest(mux, "GET", "status", "", "")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"query":true`) || !strings.Contains(response.Body.String(), `"client_frames":7`) {
 		t.Errorf("wrong capabilities/status: %s", response.Body)
 	}
 	if response := diagnosticAPIRequest(mux, "POST", "query", `{"text":"Проверка"}`, "application/json"); response.Code != 200 || !strings.Contains(response.Body.String(), `"answer":"Ответ из backend."`) {
 		t.Errorf("observe query did not resolve like CLI: status=%d body=%s", response.Code, response.Body)
-	}
-	response = diagnosticAPIRequest(mux, "POST", "airplay", `{"action":"start"}`, "application/json")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"state":"running"`) {
-		t.Fatalf("start did not change reported state: status=%d body=%s", response.Code, response.Body)
-	}
-	response = diagnosticAPIRequest(mux, "POST", "airplay", `{"action":"invalid"}`, "application/json")
-	if response.Code != 400 || r.state != airplay.StateRunning {
-		t.Fatalf("invalid action changed receiver: status=%d body=%s", response.Code, response.Body)
-	}
-}
-
-func TestPanelRoutingOptionsAndConflicts(t *testing.T) {
-	c := configurationFixture(t, `{"routing":{"rules":[],"default_route":"yandex"}}`)
-	mux := http.NewServeMux()
-	registerDiagnosticsAPI(mux, diagnosticControl{Configuration: c})
-	revision := func() string {
-		t.Helper()
-		r := diagnosticAPIRequest(mux, "GET", "routing", "", "")
-		var state struct {
-			SavedRevision string `json:"saved_revision"`
-		}
-		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &state) != nil || state.SavedRevision == "" {
-			t.Fatal("missing saved revision")
-		}
-		return state.SavedRevision
-	}
-	post := func(endpoint, body string) *httptest.ResponseRecorder {
-		return diagnosticAPIRequest(mux, "POST", endpoint, body, "application/json")
-	}
-	options := `{"expected_revision":"` + revision() + `","classifier_enabled":true,"default_route":"llm"}`
-	if r := post("routing/options", options); r.Code != 200 || !c.engine.RoutingStatus().ClassifierEnabled {
-		t.Fatal("classifier was not applied", r.Body)
-	}
-	if r := post("routing/options", options); r.Code != 409 {
-		t.Fatalf("stale revision accepted: %d", r.Code)
-	}
-	if r := post("config", `{"changes":{"routing.classifier.enabled":false}}`); r.Code != 200 {
-		t.Fatal(r.Body)
-	}
-	r := post("route", `{"text":"пример"}`)
-	var preview struct {
-		Active bridge.RouteDecision `json:"active"`
-		Saved  bridge.RouteDecision `json:"saved"`
-	}
-	if err := json.Unmarshal(r.Body.Bytes(), &preview); err != nil || preview.Active.Route != "classify" || preview.Saved.Route != "llm" {
-		t.Fatal("preview did not distinguish pending options", r.Body, err)
-	}
-	if r := post("routing/rule", `{"expected_revision":"`+revision()+`","action":"upsert","rule":{"name":"example","route":"llm","match":{"contains_any":["example"]}}}`); r.Code != 409 {
-		t.Fatalf("unapplied changes overwritten: %d", r.Code)
 	}
 }
