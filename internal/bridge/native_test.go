@@ -417,7 +417,7 @@ func TestNativeRefusalUsesLLMAndSuppressesOldCloudAudio(t *testing.T) {
 	n := NewNative(ctx, func(_ context.Context, _ websocket.MessageType, b []byte) error { up <- b; return nil }, func(_ context.Context, _ websocket.MessageType, b []byte) error { down <- b; return nil }, fallbackResolver{})
 	defer n.Close()
 	n.ProgressWatchdogAfter = 5 * time.Millisecond
-	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "refusal"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("запрос")}}}}}}})
+	input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: "refusal"}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("кто сейчас дома")}}}}}}})
 	if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestExistingNativeSessionUsesReloadedRefusalPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := fmt.Sprintf("policy-%d", i)
-		input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: id}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("вопрос")}}}}}}})
+		input := aa(&client.TClientMessage{Message: &client.TClientMessage_Event{Event: &client.TClientMessage_TEvent{Header: &header.TEventHeader{MessageId: id}, Event: &client.TClientMessage_TEvent_TextInput{TextInput: &request.TAliceRequestProto{Request: &request.TAliceRequestProto_TRequest{Event: &common.TEvent{Text: new("кто сейчас дома")}}}}}}})
 		if err := n.Client(ctx, websocket.MessageBinary, input); err != nil {
 			t.Fatal(err)
 		}

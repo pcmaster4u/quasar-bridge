@@ -77,7 +77,7 @@ func refusalTestNative(t *testing.T, resolver Resolver) (*Native, *nativeRequest
 		}
 	}, resolver)
 	ctx, cancel := context.WithCancel(n.ctx)
-	p := &nativeRequest{id: "refusal-test", request: &request.TAliceRequestProto{}, header: &header.TEventHeader{}, ctx: ctx, cancel: cancel, cloud: true, started: true, text: "test", expires: time.NewTimer(time.Hour)}
+	p := &nativeRequest{id: "refusal-test", request: &request.TAliceRequestProto{}, header: &header.TEventHeader{}, ctx: ctx, cancel: cancel, cloud: true, started: true, text: "кто сейчас дома", expires: time.NewTimer(time.Hour)}
 	n.requests[p.id] = p
 	t.Cleanup(n.Close)
 	return n, p, up, down
@@ -319,6 +319,42 @@ func TestStreamingAnimationBeforeFinalAnswer(t *testing.T) {
 					}
 				case <-timeout.C:
 					t.Fatal("missing final answer")
+				}
+			}
+		})
+	}
+}
+
+func TestAliceDeviceRefusalFallsBackOnlyForQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		text         string
+		wantFallback bool
+	}{
+		{"Включи свет в гараже", false},
+		{"Какая температура на улице", true},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			n, p, _, down := refusalTestNative(t, fallbackResolver{})
+			n.ProgressWatchdogAfter = 5 * time.Millisecond
+			p.text = tc.text
+			frame := deferredChunk(p.id, "Не нашла подходящих устройств. Проверьте настройки умного дома.")
+			if err := n.Server(t.Context(), websocket.MessageBinary, frame); err != nil {
+				t.Fatal(err)
+			}
+			n.mu.Lock()
+			local := p.local
+			n.mu.Unlock()
+			if local != tc.wantFallback {
+				t.Fatalf("fallback=%v, want %v", local, tc.wantFallback)
+			}
+			if !tc.wantFallback {
+				select {
+				case got := <-down:
+					if string(got.Raw) != string(frame) {
+						t.Fatal("Alice's answer was changed")
+					}
+				default:
+					t.Fatal("Alice's answer was dropped")
 				}
 			}
 		})

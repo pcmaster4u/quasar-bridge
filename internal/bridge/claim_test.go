@@ -137,7 +137,7 @@ func TestNativeClaimFallback(t *testing.T) {
 			n := NewNative(t.Context(), func(context.Context, websocket.MessageType, []byte) error { return nil }, func(context.Context, websocket.MessageType, []byte) error { return nil }, r)
 			defer n.Close()
 			ctx, cancel := context.WithCancel(dialogue.WithSpeaker(t.Context(), "a"))
-			p := &nativeRequest{id: "fallback", text: "вопрос", cloud: true, ctx: ctx, cancel: cancel, expires: time.NewTimer(time.Hour)}
+			p := &nativeRequest{id: "fallback", text: "кто сейчас дома", cloud: true, ctx: ctx, cancel: cancel, expires: time.NewTimer(time.Hour)}
 			n.requests[p.id] = p
 			// Reuse a real refusal fixture to exercise Server's fallback branch.
 			frame := refusalClaimFrame(p.id)

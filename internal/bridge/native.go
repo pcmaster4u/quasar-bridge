@@ -28,6 +28,7 @@ import (
 	server "github.com/skrashevich/quasar-go-genproto/proto/alice/protos/api/alicekit/protocol/server"
 	"google.golang.org/protobuf/proto"
 
+	"quasarbridge/internal/assistant"
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/latency"
 	"quasarbridge/internal/reply"
@@ -516,7 +517,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 		return nil
 	}
 	text, replaceable := n.refusalCandidateLocked(p, e)
-	if replaceable {
+	if replaceable && assistant.InformationalQuestion(p.text) {
 		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusalAnswer(text, p.text) {
 			p.local = true
 			latency.Activate(p.ctx)
