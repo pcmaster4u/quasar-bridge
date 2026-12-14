@@ -271,6 +271,10 @@ func main() {
 		hc = &home.Controller{Tools: &home.MCP{URL: endpoint}, Planner: lc}
 		engine.Home = hc
 	}
+	if err := configureAssist(engine, cfg.Assist, hc); err != nil {
+		slog.Error("Assist configuration rejected", "error", err)
+		os.Exit(1)
+	}
 	if cfg.AssistantTools.Enabled {
 		source := func() journal.Config {
 			c := logs.Config()

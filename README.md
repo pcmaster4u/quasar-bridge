@@ -390,6 +390,11 @@ WebSocket, native-протокол и маршруты; `internal/assistant`, `i
 локальные исполнители; `internal/dialogue` — контекст диалога.
 `cmd/qb-claim` и `internal/claim` — общая служба и клиент дедупликации фраз:
 [настройка и ограничения](docs/next/claim.md).
+Карта кода: `cmd/quasar-bridge` собирает конфиг и обработчики;
+`internal/bridge` проксирует протокол и выбирает маршрут;
+`internal/assist` отвечает через Assist HA ([настройка](docs/next/assist.md));
+`internal/home` содержит HA MCP-клиент и планировщик;
+`internal/assistant` выполняет LLM-инструменты, `internal/dialogue` хранит контекст.
 
 - [Подробное руководство](https://github.com/skrashevich/quasar-bridge/wiki): запуск на отдельном сервере,
   сборка из исходников, все настройки и диагностика.

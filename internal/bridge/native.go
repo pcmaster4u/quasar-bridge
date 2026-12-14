@@ -665,7 +665,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 			} else if result.Route == "diagnostics" {
 				slog.Warn("native_diagnostics_failed", "request", requestTag(p.id), "error", err)
 				result.Answer = "Не удалось изменить сетевой доступ к веб-интерфейсу. Проверьте журнал Quasar Bridge."
-			} else if result.Route == "home" {
+			} else if result.Route == "home" || result.Route == "assist" {
 				result.Answer = "Не удалось подтвердить выполнение команды в умном доме."
 			} else if result.Route == "airplay" {
 				result.Answer = "Не удалось изменить состояние AirPlay. Проверьте журнал Quasar Bridge."
