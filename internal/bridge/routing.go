@@ -323,7 +323,7 @@ var builtInRouting = func() *RoutingPolicy {
 
 // refusalLeads are filler openers the neural Alice puts before a refusal:
 // «Честно — не знаю», «Если честно, не могу».
-var refusalLeads = []string{"да", "правда", "если честно", "честно говоря", "по правде говоря", "честно", "прямо скажу", "что ж", "увы и ах"}
+var refusalLeads = []string{"да", "правда", "если честно", "честно говоря", "по правде говоря", "честно", "прямо скажу", "что ж", "увы и ах", "хм", "боюсь", "ой"}
 
 // stripRefusalLead drops leading filler words and punctuation so the refusal
 // prefixes are matched against the real start of the answer.

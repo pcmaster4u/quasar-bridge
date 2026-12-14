@@ -237,3 +237,24 @@ func TestRefusalWindowSpansInitialAndDeferredResponse(t *testing.T) {
 		t.Fatal("mixed response chunks lost refusal")
 	}
 }
+
+func TestObservedRefusalAndNormalAnswers(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Этого я не знаю: я не вижу, кто и когда приходит домой.":                         true,
+		"Этого я не знаю: у меня нет данных о том, когда включали кондиционер в спальне.": true,
+		"Не нашла подходящих устройств. Проверьте настройки умного дома.":                 true,
+		"Хм, этого не знаю.":               true,
+		"Боюсь, у меня нет информации.":    true,
+		"Ой, я не вижу показания.":         true,
+		"Мне не известно, кто дома.":       true,
+		"Мне неизвестно, кто дома.":        true,
+		"Горячей воды хватит на один душ.": false,
+		"Сделано": false,
+		// A refusal with a generic estimate still opens with a refusal.
+		"Этого я не знаю, но обычно бойлер греет час": true,
+	} {
+		if got := IsRefusal(text); got != want {
+			t.Errorf("IsRefusal(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
