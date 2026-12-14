@@ -13,6 +13,7 @@ import (
 
 // MCPServerConfig contains deployment settings, never credentials read from env.
 type MCPServerConfig struct {
+	ToolSlim            ToolSlimConfig    `json:"tool_slim,omitzero"`
 	Name                string            `json:"name"`
 	Disabled            bool              `json:"disabled,omitzero"`
 	Transport           string            `json:"transport,omitempty"`

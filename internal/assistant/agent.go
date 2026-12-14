@@ -27,6 +27,8 @@ type Prefetcher interface {
 }
 
 type Agent struct {
+	PromptProfile       string
+	QuestionTools       []string
 	SystemPrompt        string
 	Client              Chatter
 	Tools               Toolset
@@ -60,9 +62,11 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 	// A request's MCP sessions and capabilities must not mutate the shared Agent.
 	local := *a
 	a = &local
+	question := false
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {
-			if a.QuestionMaxRounds > 0 && InformationalQuestion(messages[i].Content) {
+			question = InformationalQuestion(messages[i].Content)
+			if a.QuestionMaxRounds > 0 && question {
 				a.MaxRounds = min(a.MaxRounds, a.QuestionMaxRounds)
 			}
 			break
@@ -75,10 +79,13 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 		defer close()
 		a.Tools = tools
 	}
+	if question && a.QuestionTools != nil {
+		a.Tools = questionToolset(a.Tools, a.QuestionTools)
+	}
 	// Qwen chat templates require exactly one initial system message.
 	system := a.SystemPrompt
 	if strings.TrimSpace(system) == "" {
-		system = toolPrompt
+		system = defaultToolPrompt(a.PromptProfile, a.Tools.Definitions())
 	}
 	if status, ok := a.Tools.(interface{ ToolStatus() string }); ok {
 		system += "\n" + status.ToolStatus()

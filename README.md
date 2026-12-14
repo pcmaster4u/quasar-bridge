@@ -398,6 +398,9 @@ WebSocket, native-протокол и маршруты; `internal/assistant`, `i
 `internal/assistant/snapshot.go` обновляет снимок дома через MCP;
 `internal/latency` собирает этапы задержки локального ответа без текстов
 ([настройка и ограничения](docs/next/fast-handoff.md)).
+`internal/assistant/diet*.go` сокращает каталог и промпт; диагностика
+`-measure-input` измеряет вход без вызовов инструментов и модели
+([настройка и результаты](docs/next/diet-handoff.md)).
 
 - [Подробное руководство](https://github.com/skrashevich/quasar-bridge/wiki): запуск на отдельном сервере,
   сборка из исходников, все настройки и диагностика.

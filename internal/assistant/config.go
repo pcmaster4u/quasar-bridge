@@ -10,6 +10,8 @@ import (
 )
 
 type Config struct {
+	PromptProfile     string            `json:"prompt_profile,omitempty"`
+	QuestionTools     []string          `json:"question_tools,omitzero"`
 	SystemPrompt      string            `json:"system_prompt,omitempty"`
 	MCPServers        []MCPServerConfig `json:"mcp_servers,omitempty"`
 	Enabled           bool              `json:"enabled"`
@@ -34,6 +36,9 @@ func DefaultConfig() Config {
 	return Config{Enabled: false, Configuration: true, Updates: true, Web: true, History: true, Time: true, Timezone: "UTC", QuestionMaxRounds: 2, MaxRounds: 3, MaxCalls: 4, WebTimeoutMS: 8000, WebMaxBytes: 1 << 20, WebMaxChars: 12000, HistoryMaxScanMB: 16}
 }
 func (c Config) Validate() error {
+	if err := validateDiet(c); err != nil {
+		return err
+	}
 	if c.MusicBaseURL != "" {
 		u, err := url.Parse(c.MusicBaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(c.MusicBaseURL, "#\r\n") || (u.Path != "" && u.Path != "/") {

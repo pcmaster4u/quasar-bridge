@@ -101,7 +101,7 @@ func (t *Tools) ForRequest(ctx context.Context) (Toolset, func()) {
 		connection.status.Tools = len(connection.functions)
 		for _, f := range connection.functions {
 			connection.status.ToolNames = append(connection.status.ToolNames, f.original)
-			r.definitions = append(r.definitions, f.definition)
+			r.definitions = append(r.definitions, slimTool(f.definition, connection.config.ToolSlim))
 			r.tools[f.definition.Function.Name] = mcpTool{connection: connection, function: f}
 		}
 		slog.Info("mcp_server", "name", connection.config.Name, "tools", connection.status.Tools, "ready", connection.status.Error == "")

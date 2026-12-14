@@ -38,6 +38,7 @@ func main() {
 	path := flag.String("config", "config.json", "configuration file")
 	query := flag.String("query", "", "run one text query for diagnostics with simulated speaker audio playback")
 	check := flag.Bool("check-backends", false, "check LLM and configured Home Assistant connectivity")
+	measureInput := flag.Bool("measure-input", false, "measure MCP schemas and system prompt parts without tool or model calls")
 	checkMCP := flag.Bool("check-mcp", false, "connect to configured MCP servers and list tools without executing them")
 	route := flag.String("route", "", "explain a route without executing home actions or generating an answer")
 	validate := flag.Bool("check-config", false, "validate configuration without contacting backends")
@@ -82,6 +83,9 @@ func main() {
 	if *check {
 		diagnostics++
 	}
+	if *measureInput {
+		diagnostics++
+	}
 	if *checkMCP {
 		diagnostics++
 	}
@@ -103,6 +107,13 @@ func main() {
 	}
 	if *validate {
 		fmt.Println("configuration is valid")
+		return
+	}
+	if *measureInput {
+		if err := measureDiet(context.Background(), cfg, os.Stdout); err != nil {
+			slog.Error("input measurement failed", "error", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if *checkMCP {
@@ -313,7 +324,7 @@ func main() {
 		engine.Music = tools
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
 		go snapshot.Run(ctx)
-		engine.Assistant = &assistant.Agent{Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
+		engine.Assistant = &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
 	}
 	if err := engine.SetRouting(cfg.Routing); err != nil {
 		slog.Error("routing rejected", "error", err)
