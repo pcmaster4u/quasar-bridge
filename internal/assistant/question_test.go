@@ -38,3 +38,16 @@ func TestQuestionRoundsPreserveCommandBudget(t *testing.T) {
 		t.Fatal("invalid question limit accepted")
 	}
 }
+
+func TestInformationalQuestionVoicePhrases(t *testing.T) {
+	for _, q := range []string{"Узнай кто сейчас дома", "кто сейчас дома", "Что сейчас играет", "Скажи, где Нешама", "Проверь закрыта ли дверь", "узнай есть ли горячая вода"} {
+		if !InformationalQuestion(q) {
+			t.Errorf("not a question: %q", q)
+		}
+	}
+	for _, q := range []string{"Включи свет в спальне", "Узнай и включи свет", "Что-нибудь сделай со светом", "Закрой ворота, что с ними", "Поставь музыку", "Выключи бойлер"} {
+		if InformationalQuestion(q) {
+			t.Errorf("command treated as question: %q", q)
+		}
+	}
+}

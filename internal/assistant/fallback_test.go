@@ -132,3 +132,16 @@ func TestFallbackHistoryPrivacy(t *testing.T) {
 		})
 	}
 }
+
+func TestFallbackNoDataNormalizesText(t *testing.T) {
+	for _, s := range []string{"К сожалению, у меня нет данных о погоде.", "Нет  данных", "Я не нашёл такой датчик", "НЕДОСТАТОЧНО ДАННЫХ"} {
+		if !fallbackNoData(s) {
+			t.Errorf("missed %q", s)
+		}
+	}
+	for _, s := range []string{"Дома только Сиван.", "Дверь закрыта."} {
+		if fallbackNoData(s) {
+			t.Errorf("false positive %q", s)
+		}
+	}
+}
