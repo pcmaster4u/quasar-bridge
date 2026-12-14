@@ -15,7 +15,6 @@ import (
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/journal"
 	"quasarbridge/internal/reply"
-	"quasarbridge/internal/update"
 )
 
 func configurationFixture(t *testing.T, body string) *configurationControl {
@@ -177,29 +176,6 @@ func TestConfigurationReloadAndRestartScheduling(t *testing.T) {
 	if got := c.result("ok", c.active); got.RestartRequired || len(got.Pending) != 0 {
 		t.Fatalf("applied changes still pending: %+v", got)
 	}
-	var restarts int
-	done := make(chan struct{})
-	c.restart = func(context.Context) (any, error) {
-		restarts++
-		return update.RestartResult{Status: "scheduled", Done: done}, nil
-	}
-	if _, err := c.Apply(t.Context(), "restart"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Apply(t.Context(), "restart"); err == nil {
-		t.Fatal("duplicate restart accepted")
-	}
-	if _, err := c.Set(t.Context(), map[string]jsontext.Value{"llm_model": jsontext.Value(`"too-late"`)}); err == nil {
-		t.Fatal("configuration changed after restart scheduled")
-	}
-	if restarts != 1 {
-		t.Fatal("restarted twice")
-	}
-	// The detached controller failed without stopping this process.
-	close(done)
-	if _, err := c.Set(t.Context(), map[string]jsontext.Value{"llm_model": jsontext.Value(`"retry"`)}); err != nil {
-		t.Fatalf("failed restart permanently disabled settings: %v", err)
-	}
 }
 
 func TestConfigurationRefusesSymlinkAndCancelledWrite(t *testing.T) {
@@ -267,16 +243,6 @@ func TestConfigurationRestartSuppressesListeningOnlyWhenScheduled(t *testing.T) 
 	if !reply.ListeningAllowed(failed) {
 		t.Fatal("failed restart disabled listening")
 	}
-	done := make(chan struct{})
-	c.restart = func(context.Context) (any, error) { return update.RestartResult{Status: "scheduled", Done: done}, nil }
-	success := reply.WithPolicy(t.Context())
-	if _, err := tools.Call(success, "apply_quasar_bridge_config", `{"action":"restart"}`); err != nil {
-		t.Fatal(err)
-	}
-	if reply.ListeningAllowed(success) {
-		t.Fatal("restart reopened listening")
-	}
-	close(done)
 }
 
 func TestConfigurationModeChangeRequiresRestart(t *testing.T) {

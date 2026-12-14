@@ -18,7 +18,6 @@ import (
 
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/journal"
-	"quasarbridge/internal/update"
 )
 
 type voiceSetting struct {
@@ -66,7 +65,6 @@ var voiceSettings = []voiceSetting{
 	{"routing.refusal.contains_any", "Массив фраз отказа; при включённом детекторе непустой.", "", false},
 	{"assistant_tools.history", "Логическое: поиск в журнале диалогов.", "", true},
 	{"assistant_tools.time", "Логическое: инструмент текущего времени.", "", true},
-	{"assistant_tools.updates", "Логическое: инструменты проверки и установки обновлений.", "", true},
 	{"assistant_tools.play_sound", "Логическое: инструменты воспроизведения звука.", "", true},
 	{"assistant_tools.timezone", "Строка: часовой пояс IANA, например Europe/Moscow или UTC.", "", true},
 	{"assistant_tools.question_max_rounds", "Максимум раундов инструментов для вопросов: целое число 1..5, ограничен max_rounds.", "", true},
@@ -253,13 +251,7 @@ func (c *configurationControl) Apply(ctx context.Context, action string) (any, e
 		if c.restart == nil {
 			return nil, errors.New("voice restart is unavailable for this installation; restart the service manually")
 		}
-		result, err := c.restart(ctx)
-		if err == nil {
-			if scheduled, ok := result.(update.RestartResult); ok {
-				c.restartDone = scheduled.Done
-			}
-		}
-		return result, err
+		return c.restart(ctx)
 	case "reload":
 		if err := applyReload(next, c.active, c.engine, c.logs); err != nil {
 			return nil, err

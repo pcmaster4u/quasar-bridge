@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"quasarbridge/internal/llm"
-	"quasarbridge/internal/reply"
 )
 
 const defaultSystemPrompt = "Ты голосовой помощник пользователя. Отвечай по-русски, кратко и по существу, обычно до трёх предложений. Ответ будет прочитан вслух: без Markdown и служебных рассуждений. Выполняй внешние действия только доступными инструментами по явному запросу пользователя. Не заявляй о выполнении действий без успешного результата инструмента; если инструмента нет, прямо скажи об этом. Для Home Assistant есть отдельный обработчик умного дома."
@@ -28,7 +27,6 @@ type Engine struct {
 	Claimer       claim.Claimer
 	ClaimMode     string
 	Configuration bool
-	Recovery      func(context.Context, string) (string, error)
 	SystemPrompt  string
 	Diagnostics   func(context.Context, bool) (string, error)
 	LLM           Completer
@@ -106,17 +104,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 			return result, errors.New("live diagnostics control is unavailable")
 		}
 		answer, err := e.Diagnostics(ctx, enabled)
-		result.Answer = answer
-		return result, err
-	case "recovery":
-		action := configvoice.RecoveryAction(text)
-		if action == "" || e.Recovery == nil {
-			return result, errors.New("emergency recovery is unavailable")
-		}
-		answer, err := e.Recovery(ctx, action)
-		if err == nil {
-			reply.SuppressListening(ctx)
-		}
 		result.Answer = answer
 		return result, err
 	case "home":
@@ -250,9 +237,6 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 	}()
 	awaitingHomeReply := snapshot.Route == "home" && e.dialogue().TakeHomeQuestion(ctx, ticket)
 	p := e.policy()
-	if configvoice.RecoveryAction(text) != "" {
-		return RouteDecision{Route: "recovery", Source: "bridge_recovery"}
-	}
 	if _, ok := configvoice.DiagnosticsCommand(text); ok {
 		return RouteDecision{Route: "diagnostics", Source: "bridge_diagnostics"}
 	}

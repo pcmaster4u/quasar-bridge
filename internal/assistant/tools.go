@@ -11,17 +11,10 @@ import (
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/journal"
 	"quasarbridge/internal/llm"
-	"quasarbridge/internal/update"
 )
 
-type BridgeUpdater interface {
-	Check(context.Context) (update.Status, error)
-	Install(context.Context) (update.InstallResult, error)
-}
-
 type Tools struct {
-	Updater       BridgeUpdater
-	Config        Config
+	Config       Config
 	JournalConfig func() journal.Config
 	Configuration BridgeConfiguration
 	TTSMarkup     bool
@@ -46,11 +39,6 @@ func (t *Tools) Definitions() []llm.Tool {
 		if _, ok := t.Configuration.(BridgeRouting); ok {
 			tools = append(tools, routingDefinitions()...)
 		}
-	}
-	if t.Config.Updates && t.Updater != nil {
-		tools = append(tools,
-			definition("check_quasar_bridge_update", "Проверить на GitHub последний стабильный выпуск Quasar Bridge, сравнить с текущей версией и узнать возможность автоматической установки. Не меняет программу.", map[string]any{}, []string{}),
-			definition("install_quasar_bridge_update", "Установить последнюю стабильную версию Quasar Bridge с GitHub. Вызывать только по явной просьбе пользователя обновить Quasar Bridge. Проверяет SHA-256 и сохраняет настройки. Только для самостоятельной установки на колонке. scheduled означает, что установка запланирована и bridge скоро перезапустится; это ещё не подтверждение успешного обновления. Не принимает URL или номер версии.", map[string]any{}, []string{}))
 	}
 	if t.Config.History {
 		tools = append(tools, definition("search_history", "Поиск сохранённых запросов колонки и доставленных ответов. query — ключевые слова (все должны встретиться), пустая строка — последние запросы. since/until — необязательные RFC3339 (until не включительно), limit от 1 до 20. Результаты от новых к старым.", map[string]any{"query": map[string]string{"type": "string"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20}, "since": map[string]string{"type": "string"}, "until": map[string]string{"type": "string"}}, []string{"query"}))
@@ -77,15 +65,6 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 		return t.callRouting(ctx, name, args)
 	case (name == "get_quasar_bridge_config" || name == "set_quasar_bridge_config" || name == "apply_quasar_bridge_config") && t.Config.Configuration && t.Configuration != nil:
 		return t.callConfiguration(ctx, name, args)
-	case (name == "check_quasar_bridge_update" || name == "install_quasar_bridge_update") && t.Config.Updates && t.Updater != nil:
-		var p struct{}
-		if !strings.HasPrefix(strings.TrimSpace(args), "{") || json.Unmarshal([]byte(args), &p, json.RejectUnknownMembers(true)) != nil {
-			return nil, errors.New("update tools take an empty argument object")
-		}
-		if name == "check_quasar_bridge_update" {
-			return t.Updater.Check(ctx)
-		}
-		return t.Updater.Install(ctx)
 	case name == "play_sound" && t.Config.PlaySound:
 		return playSound(ctx, args)
 	case name == "search_history" && t.Config.History:
@@ -182,10 +161,6 @@ func (t *Tools) initialCalls(text string, history bool, configurationTool string
 	var calls []llm.FunctionCall
 	if t.Config.Time {
 		calls = append(calls, llm.FunctionCall{Name: "current_time", Arguments: "{}"})
-	}
-	if t.Config.Updates && t.Updater != nil && update.IsCheckRequest(text) {
-		calls = append(calls, llm.FunctionCall{Name: "check_quasar_bridge_update", Arguments: "{}"})
-		return calls
 	}
 	if configurationTool != "" {
 		calls = append(calls, llm.FunctionCall{Name: configurationTool, Arguments: "{}"})

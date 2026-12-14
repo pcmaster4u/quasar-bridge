@@ -21,7 +21,7 @@ const settingLabels = {
   "local_progress.enabled": "Звук ожидания ответа", "local_progress.after_ms": "Задержка первого звука, мс", "local_progress.interval_ms": "Интервал повторения, мс",
   "conversation_log.enabled": "Запись диалогов", "conversation_log.max_size_mb": "Размер журнала, МиБ", "conversation_log.max_backups": "Число архивов", "conversation_log.max_text_chars": "Символов в записи",
   "routing.default_route": "Маршрут по умолчанию", "routing.rules": "Правила маршрутизации", "routing.classifier.enabled": "Классификация моделью", "routing.classifier.prompt": "Инструкция классификатора", "routing.classifier.timeout_ms": "Тайм-аут классификации, мс", "routing.classifier.on_error": "Маршрут при ошибке", "routing.refusal.enabled": "Передавать модели после отказа Алисы", "routing.refusal.prefixes": "Начала фраз отказа", "routing.refusal.contains_any": "Фразы отказа",
-  "assistant_tools.enabled": "Инструменты модели","assistant_tools.history": "Поиск в истории", "assistant_tools.time": "Текущее время", "assistant_tools.updates": "Обновления Bridge", "assistant_tools.play_sound": "Воспроизведение звука", "assistant_tools.configuration": "Управление настройками голосом", "assistant_tools.timezone": "Часовой пояс", "assistant_tools.max_rounds": "Раундов инструментов", "assistant_tools.max_calls": "Вызовов за раунд","assistant_tools.history_max_scan_mb": "Объём поиска в истории, МиБ", "assistant_tools.mcp_servers": "MCP-серверы",
+  "assistant_tools.enabled": "Инструменты модели","assistant_tools.history": "Поиск в истории", "assistant_tools.time": "Текущее время", "assistant_tools.play_sound": "Воспроизведение звука", "assistant_tools.configuration": "Управление настройками голосом", "assistant_tools.timezone": "Часовой пояс", "assistant_tools.max_rounds": "Раундов инструментов", "assistant_tools.max_calls": "Вызовов за раунд","assistant_tools.history_max_scan_mb": "Объём поиска в истории, МиБ", "assistant_tools.mcp_servers": "MCP-серверы",
   "diagnostics.network_access": "Открыть панель в локальной сети"
 };
 const enumSettings = {
@@ -31,7 +31,7 @@ const enumSettings = {
   "routing.default_route": [["classify", "Классификатор"], ["yandex", "Алиса"], ["llm", "Модель"], ["home", "Умный дом"]],
   "routing.classifier.on_error": [["yandex", "Алиса"], ["llm", "Модель"], ["home", "Умный дом"]]
 };
-const sourceNames = { home_disabled: "Home Assistant отключён", rule: "Совпало правило", default: "Маршрут по умолчанию", classifier: "Классификатор", classifier_error: "Ошибка классификатора; выбран резервный маршрут", mode: "Режим Bridge", pending: "Нужен классификатор", builtin: "Встроенная команда", bridge_configuration: "Команда управления Bridge", bridge_diagnostics: "Управление веб-интерфейсом", recovery: "Команда восстановления Bridge" };
+const sourceNames = { home_disabled: "Home Assistant отключён", rule: "Совпало правило", default: "Маршрут по умолчанию", classifier: "Классификатор", classifier_error: "Ошибка классификатора; выбран резервный маршрут", mode: "Режим Bridge", pending: "Нужен классификатор", builtin: "Встроенная команда", bridge_configuration: "Команда управления Bridge", bridge_diagnostics: "Управление веб-интерфейсом" };
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;

@@ -13,7 +13,6 @@ type Config struct {
 	Enabled           bool              `json:"enabled"`
 	History           bool              `json:"history"`
 	Time              bool              `json:"time"`
-	Updates           bool              `json:"updates"`
 	Configuration     bool              `json:"configuration"`
 	PlaySound         bool              `json:"play_sound"`
 	Timezone          string            `json:"timezone"`
@@ -21,9 +20,10 @@ type Config struct {
 	MaxRounds         int               `json:"max_rounds"`
 	MaxCalls          int               `json:"max_calls"`
 	HistoryMaxScanMB  int               `json:"history_max_scan_mb"`
-	// Removed features (web page reading, music playback): existing
-	// configuration files may still contain these keys. They are accepted
-	// and ignored so an upgrade does not reject the file.
+	// Removed features (web page reading, music playback, self-update):
+	// existing configuration files may still contain these keys. They are
+	// accepted and ignored so an upgrade does not reject the file.
+	LegacyUpdates      any `json:"updates,omitempty"`
 	LegacyWeb          any `json:"web,omitempty"`
 	LegacyWebTimeoutMS any `json:"web_timeout_ms,omitempty"`
 	LegacyWebMaxBytes  any `json:"web_max_bytes,omitempty"`
@@ -32,7 +32,7 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{Enabled: false, Configuration: true, Updates: true, History: true, Time: true, Timezone: "UTC", QuestionMaxRounds: 2, MaxRounds: 3, MaxCalls: 4, HistoryMaxScanMB: 16}
+	return Config{Enabled: false, Configuration: true, History: true, Time: true, Timezone: "UTC", QuestionMaxRounds: 2, MaxRounds: 3, MaxCalls: 4, HistoryMaxScanMB: 16}
 }
 func (c Config) Validate() error {
 	if err := validateMCP(c.MCPServers); err != nil {

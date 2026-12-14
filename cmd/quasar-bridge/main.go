@@ -211,17 +211,6 @@ func main() {
 		slog.Error("claim configuration rejected", "error", err)
 		os.Exit(1)
 	}
-	// Recovery is a direct command path, independent of assistant tool settings
-	// and of the availability of either the classifier or the dialogue model.
-	engine.Recovery = func(ctx context.Context, action string) (string, error) {
-		if _, err := update.New(*path).Recover(ctx, action); err != nil {
-			return "", err
-		}
-		if action == "observe" {
-			return "Режим наблюдения сохранён. Перезапуск Bridge запланирован после этого ответа. После перезапуска запросы будут идти в Яндекс.", nil
-		}
-		return "Аварийный откат запланирован после этого ответа. После успешного восстановления подключения к Яндексу колонка перезагрузится.", nil
-	}
 	configuration := &configurationControl{path: *path, active: cfg, engine: engine, logs: logs}
 	if cfg.LLMAPI == "chatgpt" {
 		lc.SubscriptionModel = configuration.activeModel
@@ -246,7 +235,6 @@ func main() {
 		}
 		return client.Query(ctx, text)
 	}
-	configuration.restart = func(ctx context.Context) (any, error) { return update.New(*path).Restart(ctx) }
 	engine.Configuration = cfg.AssistantTools.Enabled && cfg.AssistantTools.Configuration
 	if cfg.Mode == "hybrid" {
 		engine.Diagnostics = configuration.SetDiagnosticsNetworkAccess
@@ -268,7 +256,7 @@ func main() {
 			}
 			return c
 		}
-		tools := &assistant.Tools{Updater: update.New(*path), Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
+		tools := &assistant.Tools{Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
 		go snapshot.Run(ctx)
 		engine.Assistant = &assistant.Agent{Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
