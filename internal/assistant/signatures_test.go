@@ -258,6 +258,13 @@ func TestGeminiRequestsClockWithinBudget(t *testing.T) {
 					return signatureResponse(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"clock","type":"function","function":{"name":"current_time","arguments":"{}"},"extra_content":{"google":{"thought_signature":"opaque-clock"}}}]},"finish_reason":"tool_calls"}]}`), nil
 				}
 				last := body.Messages[len(body.Messages)-1]
+				if tc.wantExecutions == 0 {
+					// Zero budget: one tool-less retry that carries the limit notice.
+					if last.Role != "user" || len(body.Tools) != 0 || !strings.Contains(last.Content, "Лимит вызовов") {
+						t.Error("budget fallback request malformed")
+					}
+					return signatureResponse(`{"choices":[{"message":{"content":"12:30"},"finish_reason":"stop"}]}`), nil
+				}
 				if last.Role != "tool" || last.ToolCallID != "clock" || !strings.Contains(last.Content, "2026-11-15T12:30:00Z") {
 					t.Error("real clock result missing or promoted to instructions")
 				}
@@ -265,10 +272,10 @@ func TestGeminiRequestsClockWithinBudget(t *testing.T) {
 			})}}
 			agent := Agent{Client: client, Tools: tools, MaxRounds: tc.maxRounds, MaxCalls: tc.maxCalls}
 			answer, err := agent.Complete(t.Context(), []llm.Message{{Role: "user", Content: "time"}}, false)
-			if executions != tc.wantExecutions || (err == nil) != (tc.wantExecutions > 0) {
+			if executions != tc.wantExecutions || err != nil {
 				t.Fatalf("executions=%d answer=%q err=%v", executions, answer, err)
 			}
-			if tc.wantExecutions > 0 && (answer != "12:30" || requests != 2) {
+			if answer != "12:30" || requests != 2 {
 				t.Fatalf("answer=%q requests=%d", answer, requests)
 			}
 		})

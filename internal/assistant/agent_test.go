@@ -82,7 +82,8 @@ func TestAgentRejectsCallsAfterBudgetAndDisabledTool(t *testing.T) {
 		}
 		return llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: id, Type: "function", Function: llm.FunctionCall{Name: "current_time", Arguments: "{}"}}}}, nil
 	}), Tools: tools, MaxCalls: 1, MaxRounds: 1}
-	if _, err := agent.Complete(t.Context(), nil, false); err == nil || n != 2 {
+	// Round limit, then one tool-less retry that the stubborn model also ignores.
+	if _, err := agent.Complete(t.Context(), nil, false); err == nil || n != 3 {
 		t.Fatal("tool budget was ignored")
 	}
 }

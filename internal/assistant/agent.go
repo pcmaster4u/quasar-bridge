@@ -174,7 +174,10 @@ func (a *Agent) complete(ctx context.Context, messages []llm.Message, structured
 			return strings.TrimSpace(msg.Content), nil
 		}
 		if len(tools) == 0 || len(msg.ToolCalls) > a.MaxCalls-count {
-			return "", errors.New("assistant tool call budget exceeded")
+			// The model asked for more tools than the budget allows. Do not fail the
+			// question: ask once more, without tools, for an answer from what was
+			// already retrieved. The unanswered tool calls are not added to history.
+			return a.finalWithoutTools(ctx, messages)
 		}
 		for _, call := range msg.ToolCalls {
 			if call.ID == "" || len(call.ID) > 200 || seen[call.ID] || call.Type != "function" {
@@ -236,4 +239,22 @@ func (a *Agent) allowedAfterHistory(name string) bool {
 		return policy.AllowedAfterHistory(name)
 	}
 	return name != "check_quasar_bridge_update" && name != "install_quasar_bridge_update" && name != "read_webpage" && name != "play_sound" && !strings.HasPrefix(name, "mcp__")
+}
+
+// finalWithoutTools makes one last tool-less request after the call budget is
+// exceeded. A reply that still asks for tools or carries tool markup is an error.
+func (a *Agent) finalWithoutTools(ctx context.Context, messages []llm.Message) (string, error) {
+	final := append(append([]llm.Message{}, messages...), llm.Message{Role: "user", Content: "Лимит вызовов инструментов исчерпан. Ответь на исходный вопрос сейчас, без новых вызовов, по уже полученным данным; если данных недостаточно, скажи об этом."})
+	msg, err := a.Client.Chat(llm.WithoutHostedTools(ctx), final, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(msg.ToolCalls) > 0 {
+		return "", errors.New("assistant tool call budget exceeded")
+	}
+	if toolCallMarkup.MatchString(msg.Content) {
+		return "", errors.New("assistant returned tool-call markup instead of a final answer")
+	}
+	latency.Mark(ctx, "first_chunk")
+	return strings.TrimSpace(msg.Content), nil
 }
