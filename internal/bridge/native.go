@@ -520,6 +520,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 	if replaceable && assistant.InformationalQuestion(p.text) {
 		if resolver, ok := n.resolver.(FallbackResolver); ok && n.isRefusalAnswer(text, p.text) {
 			p.local = true
+			slog.Info("native_refusal_detected", "request", requestTag(p.id))
 			latency.Activate(p.ctx)
 			latency.Mark(p.ctx, "fallback_start")
 			if n.OnRoute != nil {
@@ -543,7 +544,7 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 				}
 				if err != nil {
 					n.discardSound(p)
-					result.Answer = "Сейчас не получилось получить ответ локальной модели."
+					result.Answer = modelUnavailableReply
 				}
 				if err := n.reply(p, result); err != nil {
 					slog.Warn("native_reply_failed", "request", requestTag(p.id))
@@ -676,7 +677,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				result.Answer = "Не удалось подтвердить выполнение команды в умном доме."
 			} else {
 				result.Route = "llm"
-				result.Answer = "Сейчас не получилось получить ответ локальной модели."
+				result.Answer = modelUnavailableReply
 			}
 		}
 		n.mu.Lock()
@@ -829,6 +830,8 @@ func (n *Native) ack(p *nativeRequest) error {
 func canReplaceResponse(r *response.TAliceResponseProto) bool {
 	return onlyPlaceholders(r.GetResponse().GetDirectives())
 }
+
+const modelUnavailableReply = "Сейчас не получилось получить ответ."
 
 const scledAnimation = "draw_scled_animations"
 

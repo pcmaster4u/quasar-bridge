@@ -1,7 +1,10 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -359,4 +362,39 @@ func TestAliceDeviceRefusalFallsBackOnlyForQuestion(t *testing.T) {
 			}
 		})
 	}
+}
+
+type failingRefusalFallback struct{ fallbackResolver }
+
+func (failingRefusalFallback) Fallback(context.Context, string) (Resolution, error) {
+	return Resolution{}, errors.New("model unavailable")
+}
+
+func TestNativeRefusalFailureReplyAndDetectionLog(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	n, p, _, down := refusalTestNative(t, failingRefusalFallback{})
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
+	if err := n.Server(t.Context(), websocket.MessageBinary, deferredChunk(p.id, "Не знаю.")); err != nil {
+		t.Fatal(err)
+	}
+	n.wg.Wait()
+	for len(down) > 0 {
+		f := <-down
+		if r := f.Server.GetEvent().GetDeferredAliceResponse(); r.GetIsLast() {
+			if got := r.GetBaseResponse().GetText(); got != "Сейчас не получилось получить ответ." {
+				t.Fatalf("error reply = %q", got)
+			}
+			lines := logs.String()
+			detected := strings.Index(lines, `"msg":"native_refusal_detected","request":"`+requestTag(p.id)+`"}`)
+			finished := strings.Index(lines, `"msg":"native_fallback"`)
+			if detected < 0 || finished <= detected {
+				t.Fatalf("refusal events missing or out of order: %s", lines)
+			}
+			return
+		}
+	}
+	t.Fatal("missing error reply")
 }
