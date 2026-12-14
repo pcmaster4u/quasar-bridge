@@ -829,11 +829,12 @@ func canReplaceResponse(r *response.TAliceResponseProto) bool {
 	return onlyPlaceholders(r.GetResponse().GetDirectives())
 }
 
-// onlyPlaceholders reports whether the directives are nothing but the
-// tts_play_placeholder marker, i.e. the response does no action of its own.
+const scledAnimation = "draw_scled_animations"
+
+// onlyPlaceholders allows only the speech placeholder and cosmetic animation.
 func onlyPlaceholders(directives []*directives.TDirective) bool {
 	for _, d := range directives {
-		if d.GetType() != "client_action" || d.GetName() != "tts_play_placeholder" {
+		if d.GetType() != "client_action" || (d.GetName() != "tts_play_placeholder" && d.GetName() != scledAnimation) {
 			return false
 		}
 	}

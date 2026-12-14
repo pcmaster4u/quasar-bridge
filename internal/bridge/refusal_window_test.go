@@ -258,3 +258,69 @@ func TestObservedRefusalAndNormalAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamingAnimationBeforeFinalAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer string
+		wantFallback bool
+	}{
+		{"refusal", "Этого я не знаю: я не вижу, кто и когда приходит домой.", true},
+		{"answer", "Илай пришёл домой последним.", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, p, _, down := refusalTestNative(t, fallbackResolver{})
+			p.text = "кто последний пришёл домой"
+			n.ProgressWatchdogAfter = 5 * time.Millisecond
+			initial := aa(&server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
+				Header: &header.TEventHeader{RefMessageId: p.id},
+				Event: &server.TServerMessage_TEvent_AliceResponse{AliceResponse: &response.TAliceResponseProto{
+					Response: &response.TAliceResponseProto_TResponse{IsStreaming: true, Directives: []*directives.TDirective{
+						{Type: "client_action", Name: "draw_scled_animations"},
+						{Type: "client_action", Name: "tts_play_placeholder"},
+					}},
+				}},
+			}}})
+			final := wire.Decode(deferredChunk(p.id, tc.answer), wire.ServerToClient)
+			final.Server.GetEvent().GetDeferredAliceResponse().IsLast = true
+			last, err := final.Marshal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			speech := aa(&server.TServerMessage{Message: &server.TServerMessage_Event{Event: &server.TServerMessage_TEvent{
+				Header: &header.TEventHeader{RefMessageId: p.id, StreamId: new(int64(91))},
+				Event:  &server.TServerMessage_TEvent_TtsSpeak{TtsSpeak: &tts.TTtsSpeak{Format: "audio/opus"}},
+			}}})
+			for _, b := range [][]byte{initial, deferredChunk(p.id, ""), last, speech} {
+				if err := n.Server(t.Context(), websocket.MessageBinary, b); err != nil {
+					t.Fatal(err)
+				}
+			}
+			n.mu.Lock()
+			local, blocked := p.local, n.blocked[91] == p
+			n.mu.Unlock()
+			if local != tc.wantFallback || blocked != tc.wantFallback {
+				t.Fatalf("local=%v, cloud speech blocked=%v", local, blocked)
+			}
+			want := tc.answer
+			if tc.wantFallback {
+				want = "Ответ после отказа"
+			}
+			timeout := time.NewTimer(time.Second)
+			defer timeout.Stop()
+			for {
+				select {
+				case f := <-down:
+					r := f.Server.GetEvent().GetDeferredAliceResponse()
+					if r.GetIsLast() {
+						if got := r.GetBaseResponse().GetText(); got != want {
+							t.Fatalf("final answer = %q, want %q", got, want)
+						}
+						return
+					}
+				case <-timeout.C:
+					t.Fatal("missing final answer")
+				}
+			}
+		})
+	}
+}

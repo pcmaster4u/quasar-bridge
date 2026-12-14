@@ -52,13 +52,7 @@ func (n *Native) captureCloud(p *nativeRequest, e *server.TServerMessage_TEvent)
 		if text == "" {
 			text = deferredResponseSpeech(base)
 		}
-		action := false
-		for _, d := range base.GetDirectives() {
-			if d.GetType() != "client_action" || d.GetName() != "tts_play_placeholder" {
-				action = true
-			}
-		}
-		n.captureDelivered(p, text, r.GetIsLast(), action, false)
+		n.captureDelivered(p, text, r.GetIsLast(), !onlyPlaceholders(base.GetDirectives()), false)
 	}
 }
 
