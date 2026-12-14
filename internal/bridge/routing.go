@@ -205,7 +205,7 @@ func CompileRouting(cfg RoutingConfig) (*RoutingPolicy, error) {
 			return fail("name must be nonempty and unique")
 		}
 		names[rule.Name] = true
-		if !directRoute(rule.Route) {
+		if !directRoute(rule.Route) && rule.Route != "assist" {
 			return fail("invalid route")
 		}
 		m := rule.Match

@@ -42,6 +42,7 @@ type Engine struct {
 	LLM           Completer
 	Assistant     Completer
 	Home          HomeHandler
+	Assist        AssistHandler
 	Playback      PlaybackController
 	Music         MusicStarter
 	Dialogue      *dialogue.Store
@@ -99,7 +100,7 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 		}
 		return Resolution{Route: "llm", Answer: "Начинаем новый разговор."}, nil
 	}
-	if (route != "llm" && route != "home") || (snapshot.Route != "" && snapshot.Route != route) {
+	if (route != "llm" && route != "home" && route != "assist") || (snapshot.Route != "" && snapshot.Route != route && !(route == "assist" && snapshot.Route == "llm")) {
 		if !e.dialogue().Clear(ctx, ticket) {
 			return Resolution{Route: route}, context.Canceled
 		}
@@ -107,6 +108,8 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 	}
 	result := Resolution{Route: route}
 	switch route {
+	case "assist":
+		return e.resolveAssist(ctx, text, ticket)
 	case "diagnostics":
 		enabled, ok := configvoice.DiagnosticsCommand(text)
 		if !ok || e.Diagnostics == nil {
@@ -301,6 +304,10 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 		if decision.Route == "home" && e.Home == nil {
 			decision.Route = "yandex"
 			decision.Source = "home_disabled"
+		}
+		if decision.Route == "assist" && e.Assist == nil {
+			decision.Route = "llm"
+			decision.Source = "assist_disabled"
 		}
 		decision.ticket = ticket
 		decision.prepared = true

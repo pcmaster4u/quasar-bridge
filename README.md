@@ -385,6 +385,12 @@ sh /data/opt/quasar-bridge/app/uninstall.sh
 
 ## Документация
 
+Карта кода: `cmd/quasar-bridge` собирает конфиг и обработчики;
+`internal/bridge` проксирует протокол и выбирает маршрут;
+`internal/assist` отвечает через Assist HA ([настройка](docs/next/assist.md));
+`internal/home` содержит HA MCP-клиент и планировщик;
+`internal/assistant` выполняет LLM-инструменты, `internal/dialogue` хранит контекст.
+
 - [Подробное руководство](https://github.com/skrashevich/quasar-bridge/wiki): запуск на отдельном сервере,
   сборка из исходников, все настройки и диагностика.
 - [Пример настроек](config.example.json) и

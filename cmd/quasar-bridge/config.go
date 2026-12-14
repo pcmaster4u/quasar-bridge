@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"quasarbridge/internal/assist"
 	"quasarbridge/internal/assistant"
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/chatgpt"
@@ -30,6 +31,7 @@ type diagnosticsConfig struct {
 }
 
 type config struct {
+	Assist             assist.Config        `json:"assist"`
 	AirPlay            airPlayConfig        `json:"airplay"`
 	Diagnostics        diagnosticsConfig    `json:"diagnostics"`
 	DialogueContext    dialogue.Config      `json:"dialogue_context"`
@@ -212,6 +214,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	}
 	if cfg.Diagnostics.Port < 1 || cfg.Diagnostics.Port > 65535 {
 		return cfg, errors.New("diagnostics.port must be in 1..65535")
+	}
+	if err := cfg.Assist.Validate(); err != nil {
+		return cfg, err
 	}
 	if err := cfg.DialogueContext.Validate(); err != nil {
 		return cfg, err
