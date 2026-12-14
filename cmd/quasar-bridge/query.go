@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"quasarbridge/internal/assistant"
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/sound"
@@ -18,34 +17,19 @@ type queryResolution struct {
 
 type queryPlayback struct {
 	sound.Request
-	Tracks []assistant.WebLink `json:"tracks,omitempty"`
 }
 
 // resolveQuery captures speaker audio requests without a physical player transport.
-func resolveQuery(ctx context.Context, resolver bridge.Resolver, queue *assistant.MusicQueue, text string, yandexQuery func(context.Context, string) (string, error)) (queryResolution, error) {
+func resolveQuery(ctx context.Context, resolver bridge.Resolver, text string, yandexQuery func(context.Context, string) (string, error)) (queryResolution, error) {
 	var playback []queryPlayback
 	if dialogue.SpeakerKey(ctx) == "" {
 		ctx = dialogue.WithSpeaker(ctx, "query-diagnostics")
 	}
-	ctx, isolatedQueue := queue.WithIsolatedPlayback(ctx)
 	ctx = sound.WithPlayer(ctx, func(ctx context.Context, request sound.Request) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		captured := queryPlayback{Request: request}
-		if request.URL != "" {
-			captured.Tracks = []assistant.WebLink{{URL: request.URL, Title: request.Title}}
-			for _, source := range []*assistant.MusicQueue{isolatedQueue, queue} {
-				if source == nil {
-					continue
-				}
-				if tracks, err := source.Tracks(request.URL); err == nil {
-					captured.Tracks = tracks
-					break
-				}
-			}
-		}
-		playback = append(playback, captured)
+		playback = append(playback, queryPlayback{Request: request})
 		return nil
 	})
 	resolution, err := resolver.Resolve(ctx, text)

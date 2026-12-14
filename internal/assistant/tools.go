@@ -26,7 +26,6 @@ type Tools struct {
 	Config        Config
 	JournalConfig func() journal.Config
 	WebReader     *WebReader
-	Playback      *MusicPlayback
 	Configuration BridgeConfiguration
 	TTSMarkup     bool
 	Now           func() time.Time
@@ -67,9 +66,6 @@ func (t *Tools) Definitions() []llm.Tool {
 	}
 	if t.Config.PlaySound {
 		tools = append(tools, soundDefinition())
-		if t.Config.Web && t.Playback != nil {
-			tools = append(tools, musicDefinition())
-		}
 	}
 	return tools
 }
@@ -96,8 +92,6 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 			return t.Updater.Check(ctx)
 		}
 		return t.Updater.Install(ctx)
-	case name == "play_music" && t.Config.PlaySound && t.Config.Web && t.Playback != nil:
-		return t.playMusic(ctx, args)
 	case name == "play_sound" && t.Config.PlaySound:
 		return playSound(ctx, args)
 	case name == "read_webpage" && t.Config.Web:
@@ -201,7 +195,7 @@ func (t *Tools) configurationContextTool(text string, earlier []llm.Message) str
 	return ""
 }
 func (t *Tools) initialCalls(text string, history bool, configurationTool string) []llm.FunctionCall {
-	if strings.Contains(strings.ToLower(text), "сайт") || webaddress.MusicRequest(text) {
+	if strings.Contains(strings.ToLower(text), "сайт") {
 		text = webaddress.Normalize(text)
 	}
 	original := text
@@ -221,7 +215,7 @@ func (t *Tools) initialCalls(text string, history bool, configurationTool string
 	text = dialogue.Normalize(text)
 	// A request that explicitly combines a page with history must read the page first.
 	web := strings.Contains(text, "https://") || strings.Contains(text, "http://") || strings.Contains(text, "страниц") || strings.Contains(text, "сайт")
-	playback := t.Config.PlaySound && (webaddress.MusicRequest(original) || strings.Contains(text, "воспроизведи") || strings.Contains(text, "проиграй") || strings.Contains(text, "включи аудио"))
+	playback := t.Config.PlaySound && (strings.Contains(text, "воспроизведи") || strings.Contains(text, "проиграй") || strings.Contains(text, "включи аудио"))
 	if t.Config.Web && !playback {
 		if raw := explicitURL.FindString(original); raw != "" {
 			args, _ := json.Marshal(map[string]string{"url": strings.TrimRight(raw, ".,;")})

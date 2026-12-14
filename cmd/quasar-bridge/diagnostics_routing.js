@@ -3,7 +3,7 @@
 const routingView = { data: null, busy: false, editing: null, revision: "", testVersion: 0, previewVersion: 0 };
 const defaultRuleLabels = new Map([
   ["bridge_updates", "Обновления Bridge"], ["speaker_playback", "Управление плеером"],
-  ["music_from_site", "Музыка с сайта"], ["assistant_readonly", "Справка и история диалога"],
+  ["assistant_readonly", "Справка и история диалога"],
   ["tts_whisper", "Шёпот Алисы"], ["tts_markup", "Голоса и звуковые эффекты"],
   ["home_devices", "Устройства умного дома"], ["complex_queries", "Запросы к нейросети"],
   ["yandex_services", "Сервисы Алисы"]

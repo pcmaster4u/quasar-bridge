@@ -28,7 +28,6 @@ type diagnosticControl struct {
 	Configuration *configurationControl
 	Engine        *bridge.Engine
 	Logs          *journal.Writer
-	MusicQueue    *assistant.MusicQueue
 	Status        func() map[string]any
 	Network       func() bool
 	QueryBusy     *atomic.Bool
@@ -238,7 +237,7 @@ func registerDiagnosticsAPI(mux *http.ServeMux, control diagnosticControl) {
 		if control.YandexQuery != nil {
 			askYandex = func(ctx context.Context, text string) (string, error) { return control.YandexQuery(ctx, text, dialog) }
 		}
-		result, err := resolveQuery(ctx, control.Engine, control.MusicQueue, request.Text, askYandex)
+		result, err := resolveQuery(ctx, control.Engine, request.Text, askYandex)
 		if err != nil {
 			status := http.StatusBadGateway
 			if errors.Is(err, context.DeadlineExceeded) {

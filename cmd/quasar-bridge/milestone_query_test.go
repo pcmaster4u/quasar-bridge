@@ -103,7 +103,7 @@ func TestMilestoneQueryPromptsSoundMarkup(t *testing.T) {
 	if report.Route != "llm" || report.Answer != "Готово." {
 		t.Fatalf("query lost its route or leaked synthesis markup: %s", stdout)
 	}
-	if !report.PlaybackSimulated || len(report.Playback) != 1 || report.Playback[0].Request != (sound.Request{Sound: "notification"}) || len(report.Playback[0].Tracks) != 0 {
+	if !report.PlaybackSimulated || len(report.Playback) != 1 || report.Playback[0].Request != (sound.Request{Sound: "notification"}) {
 		t.Fatalf("query did not report the simulated signal: %s", stdout)
 	}
 	if calls.Load() != 2 {

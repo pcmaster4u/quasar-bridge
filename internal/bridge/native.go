@@ -189,9 +189,6 @@ func (n *Native) Client(ctx context.Context, k websocket.MessageType, data []byt
 		}
 		pctx = latency.WithTrace(pctx, requestTag(id))
 		pctx = reply.WithPolicy(pctx)
-		playerState := nativePlaybackState(req)
-		pctx = sound.WithPlaybackState(pctx, playerState)
-		slog.Info("native_player_state", "request", requestTag(id), "present", playerState.Present, "player_state", playerState.PlayerState, "offset_known", playerState.OffsetKnown, "offset_ms", playerState.OffsetMS, "has_stream", playerState.StreamID != "", "stream_tag", requestTag(playerState.StreamID))
 		p := &nativeRequest{id: id, request: proto.Clone(req).(*request.TAliceRequestProto), text: req.GetRequest().GetEvent().GetText(), ctx: pctx, cancel: cancel}
 		p.ctx = sound.WithPlayer(p.ctx, func(ctx context.Context, request sound.Request) error {
 			return n.queueSound(ctx, p, request)
@@ -682,9 +679,6 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				result.Answer = "Не удалось изменить сетевой доступ к веб-интерфейсу. Проверьте журнал Quasar Bridge."
 			} else if result.Route == "home" || result.Route == "assist" {
 				result.Answer = "Не удалось подтвердить выполнение команды в умном доме."
-			} else if result.Route == "music" {
-				slog.Warn("native_music_failed", "request", requestTag(p.id), "error", err)
-				result.Answer = "Не удалось включить музыку с этой страницы."
 			} else {
 				result.Route = "llm"
 				result.Answer = "Сейчас не получилось получить ответ локальной модели."

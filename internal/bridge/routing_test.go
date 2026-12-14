@@ -39,25 +39,13 @@ func TestRoutingConditionsAndOrderedPriority(t *testing.T) {
 	}
 }
 
-func TestMusicFromWebsiteRoutesBeforeYandexMusic(t *testing.T) {
+// Music stays with Yandex; bridge-next has no own music playback.
+func TestMusicRequestsRouteToYandex(t *testing.T) {
 	e := &Engine{}
-	for _, text := range []string{
-		"Включи музыку с сайта abc.su/music",
-		"Проиграй песни со страницы https://example.org/music",
-		"Воспроизведи аудио абв точка су слэш music",
-	} {
-		decision := e.Decide(t.Context(), text)
-		if decision.Route != "llm" || decision.Rule != "music_from_site" {
-			t.Errorf("website music routed incorrectly: %q: %+v", text, decision)
-		}
-	}
-	for _, text := range []string{"Включи музыку", "Включи радио", "Поставь песню"} {
+	for _, text := range []string{"Включи музыку", "Включи радио", "Поставь песню", "Включи музыку с сайта abc.su/music"} {
 		if decision := e.Decide(t.Context(), text); decision.Route != "yandex" {
-			t.Errorf("ordinary Yandex music routing changed: %q: %+v", text, decision)
+			t.Errorf("music request left Yandex: %q: %+v", text, decision)
 		}
-	}
-	if decision := e.Decide(t.Context(), "Не включай музыку с сайта abc.su/music"); decision.Rule == "music_from_site" {
-		t.Fatal("negative playback request matched music rule")
 	}
 }
 func TestRoutingValidationAndCallerMutation(t *testing.T) {

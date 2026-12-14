@@ -3,43 +3,36 @@ package assistant
 
 import (
 	"errors"
-	"net/url"
-	"strings"
 	"time"
 	_ "time/tzdata" // Speaker firmware may not have an IANA zoneinfo database.
 )
 
 type Config struct {
-	SystemPrompt      string            `json:"system_prompt,omitempty"`
-	MCPServers        []MCPServerConfig `json:"mcp_servers,omitempty"`
-	Enabled           bool              `json:"enabled"`
-	Web               bool              `json:"web"`
-	History           bool              `json:"history"`
-	Time              bool              `json:"time"`
-	Updates           bool              `json:"updates"`
-	Configuration     bool              `json:"configuration"`
-	PlaySound         bool              `json:"play_sound"`
-	MusicBaseURL      string            `json:"music_base_url,omitempty"`
-	Timezone          string            `json:"timezone"`
-	QuestionMaxRounds int               `json:"question_max_rounds"`
-	MaxRounds         int               `json:"max_rounds"`
-	MaxCalls          int               `json:"max_calls"`
-	WebTimeoutMS      int               `json:"web_timeout_ms"`
-	WebMaxBytes       int               `json:"web_max_bytes"`
-	WebMaxChars       int               `json:"web_max_chars"`
-	HistoryMaxScanMB  int               `json:"history_max_scan_mb"`
+	SystemPrompt  string            `json:"system_prompt,omitempty"`
+	MCPServers    []MCPServerConfig `json:"mcp_servers,omitempty"`
+	Enabled       bool              `json:"enabled"`
+	Web           bool              `json:"web"`
+	History       bool              `json:"history"`
+	Time          bool              `json:"time"`
+	Updates       bool              `json:"updates"`
+	Configuration bool              `json:"configuration"`
+	PlaySound     bool              `json:"play_sound"`
+	// Removed music playback: an old value is accepted and ignored.
+	LegacyMusicBaseURL any    `json:"music_base_url,omitempty"`
+	Timezone           string `json:"timezone"`
+	QuestionMaxRounds  int    `json:"question_max_rounds"`
+	MaxRounds          int    `json:"max_rounds"`
+	MaxCalls           int    `json:"max_calls"`
+	WebTimeoutMS       int    `json:"web_timeout_ms"`
+	WebMaxBytes        int    `json:"web_max_bytes"`
+	WebMaxChars        int    `json:"web_max_chars"`
+	HistoryMaxScanMB   int    `json:"history_max_scan_mb"`
 }
 
 func DefaultConfig() Config {
 	return Config{Enabled: false, Configuration: true, Updates: true, Web: true, History: true, Time: true, Timezone: "UTC", QuestionMaxRounds: 2, MaxRounds: 3, MaxCalls: 4, WebTimeoutMS: 8000, WebMaxBytes: 1 << 20, WebMaxChars: 12000, HistoryMaxScanMB: 16}
 }
 func (c Config) Validate() error {
-	if c.MusicBaseURL != "" {
-		u, err := url.Parse(c.MusicBaseURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(c.MusicBaseURL, "#\r\n") || (u.Path != "" && u.Path != "/") {
-			return errors.New("assistant_tools.music_base_url must be an HTTP/HTTPS origin without credentials, path, query or fragment")
-		}
-	}
 	if err := validateMCP(c.MCPServers); err != nil {
 		return err
 	}
