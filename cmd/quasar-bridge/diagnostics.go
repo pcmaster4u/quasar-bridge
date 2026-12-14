@@ -76,7 +76,7 @@ type diagnosticSnapshot struct {
 	Truncated bool           `json:"truncated"`
 	Text      string         `json:"text"`
 	Version   string         `json:"version"`
-	AirPlay   map[string]any `json:"airplay"`
+	Status    map[string]any `json:"status"`
 }
 
 func (l *diagnosticLog) snapshot(after int64) diagnosticSnapshot {
@@ -139,7 +139,7 @@ func registerDiagnostics(mux *http.ServeMux, logs *diagnosticLog, status func() 
 			}
 		}
 		snapshot := logs.snapshot(after)
-		snapshot.Version, snapshot.AirPlay = update.Version, status()
+		snapshot.Version, snapshot.Status = update.Version, status()
 		w.Header().Set("Content-Type", "application/json")
 		body, _ := json.Marshal(snapshot)
 		_, _ = w.Write(body)
@@ -150,6 +150,6 @@ func registerDiagnostics(mux *http.ServeMux, logs *diagnosticLog, status func() 
 		state, _ := json.Marshal(status())
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="quasar-bridge-diagnostics-`+time.Now().UTC().Format("20060102-150405")+`.txt"`)
-		_, _ = fmt.Fprintf(w, "Quasar Bridge diagnostics\nVersion: %s\nCaptured: %s\nLog truncated: %t\nAirPlay: %s\n\n%s", update.Version, time.Now().UTC().Format(time.RFC3339), snapshot.Truncated, state, snapshot.Text)
+		_, _ = fmt.Fprintf(w, "Quasar Bridge diagnostics\nVersion: %s\nCaptured: %s\nLog truncated: %t\nStatus: %s\n\n%s", update.Version, time.Now().UTC().Format(time.RFC3339), snapshot.Truncated, state, snapshot.Text)
 	}))
 }

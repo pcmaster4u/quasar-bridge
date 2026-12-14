@@ -682,8 +682,6 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 				result.Answer = "Не удалось изменить сетевой доступ к веб-интерфейсу. Проверьте журнал Quasar Bridge."
 			} else if result.Route == "home" || result.Route == "assist" {
 				result.Answer = "Не удалось подтвердить выполнение команды в умном доме."
-			} else if result.Route == "airplay" {
-				result.Answer = "Не удалось изменить состояние AirPlay. Проверьте журнал Quasar Bridge."
 			} else if result.Route == "music" {
 				slog.Warn("native_music_failed", "request", requestTag(p.id), "error", err)
 				result.Answer = "Не удалось включить музыку с этой страницы."

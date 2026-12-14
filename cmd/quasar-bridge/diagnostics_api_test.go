@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	airplay "github.com/skrashevich/station-airplay"
 	"quasarbridge/internal/bridge"
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/journal"
@@ -319,13 +318,6 @@ func TestDiagnosticAPIDecideUsesClassifierWithoutExecutingQuery(t *testing.T) {
 	if strings.Contains(response.Body.String(), `"answer"`) {
 		t.Fatal("live route returned a generated answer")
 	}
-
-	r := &fakeAirPlayReceiver{state: airplay.StateStopped}
-	c.engine.AirPlay = &airPlayControl{receiver: r, app: t.Context()}
-	response = diagnosticAPIRequest(mux, "POST", "decide", `{"text":"Включи AirPlay"}`, "application/json")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"source":"airplay"`) || r.state != airplay.StateStopped || r.starts != 0 {
-		t.Fatalf("special live route executed action or was not recognized: status=%d body=%s receiver=%+v", response.Code, response.Body, r)
-	}
 }
 
 func TestDiagnosticAPIDecidePreservesClassifierFallback(t *testing.T) {
@@ -362,7 +354,7 @@ func TestDiagnosticAPIHistoryUsesJournalAndValidatesLimits(t *testing.T) {
 	}
 }
 
-func TestDiagnosticAPICapabilitiesAndAirPlayUseRealControl(t *testing.T) {
+func TestDiagnosticAPICapabilitiesUseRealControl(t *testing.T) {
 	c := configurationFixture(t, `{"mode":"observe","airplay":{"disabled":true},"routing":{"rules":[],"default_route":"llm"}}`)
 	c.engine.LLM = diagnosticCompleter(func(_ context.Context, messages []llm.Message, structured bool) (string, error) {
 		if structured || messages[len(messages)-1].Content != "Проверка" {
@@ -370,23 +362,14 @@ func TestDiagnosticAPICapabilitiesAndAirPlayUseRealControl(t *testing.T) {
 		}
 		return "Ответ из backend.", nil
 	})
-	r := &fakeAirPlayReceiver{state: airplay.StateStopped}
 	mux := http.NewServeMux()
-	registerDiagnosticsAPI(mux, diagnosticControl{AirPlay: &airPlayControl{receiver: r, app: t.Context()}, Engine: c.engine, Status: func() map[string]any { return map[string]any{"mode": "observe", "client_frames": 7} }})
+	registerDiagnosticsAPI(mux, diagnosticControl{Engine: c.engine, Status: func() map[string]any { return map[string]any{"mode": "observe", "client_frames": 7} }})
 	response := diagnosticAPIRequest(mux, "GET", "status", "", "")
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"query":true`) || !strings.Contains(response.Body.String(), `"client_frames":7`) {
 		t.Errorf("wrong capabilities/status: %s", response.Body)
 	}
 	if response := diagnosticAPIRequest(mux, "POST", "query", `{"text":"Проверка"}`, "application/json"); response.Code != 200 || !strings.Contains(response.Body.String(), `"answer":"Ответ из backend."`) {
 		t.Errorf("observe query did not resolve like CLI: status=%d body=%s", response.Code, response.Body)
-	}
-	response = diagnosticAPIRequest(mux, "POST", "airplay", `{"action":"start"}`, "application/json")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"state":"running"`) {
-		t.Fatalf("start did not change reported state: status=%d body=%s", response.Code, response.Body)
-	}
-	response = diagnosticAPIRequest(mux, "POST", "airplay", `{"action":"invalid"}`, "application/json")
-	if response.Code != 400 || r.state != airplay.StateRunning {
-		t.Fatalf("invalid action changed receiver: status=%d body=%s", response.Code, response.Body)
 	}
 }
 

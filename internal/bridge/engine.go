@@ -41,7 +41,6 @@ type Engine struct {
 	Recovery      func(context.Context, string) (string, error)
 	SystemPrompt  string
 	Diagnostics   func(context.Context, bool) (string, error)
-	AirPlay       AirPlayController
 	LLM           Completer
 	Assistant     Completer
 	Home          HomeHandler
@@ -128,33 +127,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 		}
 		answer, err := e.Recovery(ctx, action)
 		if err == nil {
-			reply.SuppressListening(ctx)
-		}
-		result.Answer = answer
-		return result, err
-	case "airplay":
-		if e.AirPlay == nil {
-			return Resolution{Route: "yandex"}, nil
-		}
-		action := airPlayCommand(text)
-		if decision.Source == "airplay_media" {
-			controller, ok := e.AirPlay.(AirPlayMediaController)
-			if !ok || !controller.Active(ctx) {
-				return Resolution{Route: "yandex"}, nil
-			}
-			action = airPlayMediaCommand(text)
-			if action == "" {
-				return result, errors.New("unknown AirPlay media control")
-			}
-			answer, err := controller.ControlMedia(ctx, action)
-			result.Answer = answer
-			return result, err
-		}
-		if action == "" {
-			return result, errors.New("unknown AirPlay control")
-		}
-		answer, err := e.AirPlay.Control(ctx, action)
-		if err == nil && action == "start" {
 			reply.SuppressListening(ctx)
 		}
 		result.Answer = answer
@@ -326,17 +298,11 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 	if e.Configuration && configvoice.InConversation(text, snapshot.Messages) {
 		return RouteDecision{Route: "llm", Source: "bridge_configuration"}
 	}
-	if e.AirPlay != nil && airPlayCommand(text) != "" {
-		return RouteDecision{Route: "airplay", Source: "airplay"}
-	}
 	if isRetryCommand(text) {
 		return RouteDecision{Route: "llm", Source: "dialogue_retry"}
 	}
 	if dialogue.IsReset(text) {
 		return RouteDecision{Route: "llm", Source: "dialogue_reset"}
-	}
-	if controller, ok := e.AirPlay.(AirPlayMediaController); ok && airPlayMediaCommand(text) != "" && controller.Active(ctx) {
-		return RouteDecision{Route: "airplay", Source: "airplay_media"}
 	}
 	if e.Playback != nil && playback.Command(text) != "" && e.Playback.Active(ctx) {
 		return RouteDecision{Route: "playback", Source: "playback"}

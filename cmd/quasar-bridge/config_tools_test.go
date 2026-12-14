@@ -68,11 +68,12 @@ func TestConfigurationRejectsInvalidBatchWithoutWriting(t *testing.T) {
 func TestConfigurationPreservesUnrelatedFieldsAndBacksUp(t *testing.T) {
 	const original = `{"llm_model":"old","airplay":{"name":"Kitchen","device":"hw:1"},"routing":{"rules":[],"default_route":"yandex"}}`
 	c := configurationFixture(t, original)
-	if _, err := c.Set(t.Context(), map[string]jsontext.Value{"airplay.name": jsontext.Value(`"Bedroom"`), "llm_model": jsontext.Value(`"new"`)}); err != nil {
+	if _, err := c.Set(t.Context(), map[string]jsontext.Value{"llm_model": jsontext.Value(`"new"`)}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := readConfig(c.path)
-	if err != nil || cfg.AirPlay.Name != "Bedroom" || cfg.AirPlay.Device != "hw:1" || cfg.LLMModel != "new" || len(cfg.Routing.Rules) != 0 {
+	saved, _ := os.ReadFile(c.path)
+	if err != nil || !bytes.Contains(saved, []byte(`"Kitchen"`)) || !bytes.Contains(saved, []byte(`"hw:1"`)) || cfg.LLMModel != "new" || len(cfg.Routing.Rules) != 0 {
 		t.Fatalf("lost unrelated configuration: %+v %v", cfg, err)
 	}
 	backup, err := os.ReadFile(c.path + ".voice-backup")

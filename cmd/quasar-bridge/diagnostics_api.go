@@ -11,7 +11,6 @@ import (
 	"maps"
 	"mime"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,7 +30,6 @@ type diagnosticControl struct {
 	Logs          *journal.Writer
 	MusicQueue    *assistant.MusicQueue
 	Status        func() map[string]any
-	AirPlay       *airPlayControl
 	Network       func() bool
 	QueryBusy     *atomic.Bool
 	YandexQuery   func(context.Context, string, *queryDialog) (string, error)
@@ -58,7 +56,7 @@ func registerDiagnosticsAPI(mux *http.ServeMux, control diagnosticControl) {
 		}
 		state["capabilities"] = map[string]bool{
 			"query": control.Engine != nil, "decide": control.Engine != nil, "config": control.Configuration != nil,
-			"history": control.Logs != nil && control.Logs.Config().Path != "", "airplay": control.AirPlay != nil,
+			"history": control.Logs != nil && control.Logs.Config().Path != "",
 		}
 		writeDiagnosticJSON(w, http.StatusOK, state)
 	})
@@ -290,49 +288,6 @@ func registerDiagnosticsAPI(mux *http.ServeMux, control diagnosticControl) {
 		result, err := assistant.SearchHistory(ctx, control.Logs.Config(), query, settings.HistoryMaxScanMB)
 		result.Timezone = settings.Timezone
 		writeDiagnosticResult(w, result, err)
-	})
-	register("POST /diagnostics/api/airplay", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Action string `json:"action"`
-		}
-		if !readDiagnosticJSON(w, r, &request) {
-			return
-		}
-		media := slices.Contains([]string{"pause", "resume", "next", "previous", "restart", "volume_up", "volume_down", "media_stop"}, request.Action)
-		if raw, volume := strings.CutPrefix(request.Action, "volume:"); volume {
-			percent, err := strconv.Atoi(raw)
-			if err != nil || percent < 0 || percent > 100 {
-				writeDiagnosticError(w, http.StatusBadRequest, "AirPlay volume must be between 0 and 100")
-				return
-			}
-			media = true
-		}
-		if !media && !slices.Contains([]string{"start", "stop", "status"}, request.Action) {
-			writeDiagnosticError(w, http.StatusBadRequest, "Unknown AirPlay action")
-			return
-		}
-		if control.AirPlay == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "AirPlay is unavailable")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		var message string
-		var err error
-		if media {
-			action := request.Action
-			if action == "media_stop" {
-				action = "stop"
-			}
-			message, err = control.AirPlay.ControlMedia(ctx, action)
-		} else {
-			message, err = control.AirPlay.Control(ctx, request.Action)
-		}
-		if err != nil {
-			writeDiagnosticError(w, http.StatusConflict, "AirPlay control failed; inspect the operational log and sender connection")
-			return
-		}
-		writeDiagnosticJSON(w, http.StatusOK, map[string]any{"message": message, "airplay": airPlayHealth(control.AirPlay)})
 	})
 }
 

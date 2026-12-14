@@ -77,10 +77,6 @@ var voiceSettings = []voiceSetting{
 	{"assistant_tools.web_max_bytes", "Максимум байт веб-ответа: целое число 1024..2097152.", "", true},
 	{"assistant_tools.web_max_chars", "Максимум символов текста страницы: целое число 100..20000.", "", true},
 	{"assistant_tools.history_max_scan_mb", "Лимит чтения истории в МиБ: целое число 1..64.", "", true},
-	{"airplay.disabled", "Логическое: полностью отключить функцию AirPlay; false делает приёмник доступным после перезапуска.", "", true},
-	{"airplay.name", "Строка: имя приёмника в списке AirPlay; пустая — имя по умолчанию.", "", true},
-	{"airplay.output_delay_ms", "Задержка вывода аудио в миллисекундах: целое число 0..5000; null — по умолчанию.", "", true},
-	{"airplay.initial_volume_db", "Начальная громкость AirPlay в децибелах: число -144..0; null — по умолчанию.", "", true},
 }
 
 type configurationControl struct {
@@ -209,8 +205,8 @@ func (c *configurationControl) setLocked(ctx context.Context, changes map[string
 				return nil, fmt.Errorf("%s is overridden by %s; edit runtime environment manually", path, setting.Environment)
 			}
 		}
-		if !changes[path].IsValid() || (bytes.Equal(bytes.TrimSpace(changes[path]), []byte("null")) && path != "airplay.output_delay_ms" && path != "airplay.initial_volume_db") {
-			return nil, fmt.Errorf("invalid value for %s; null is only allowed for optional AirPlay values", path)
+		if !changes[path].IsValid() || bytes.Equal(bytes.TrimSpace(changes[path]), []byte("null")) {
+			return nil, fmt.Errorf("invalid value for %s", path)
 		}
 		if err := setConfigValue(doc, path, changes[path]); err != nil {
 			return nil, err
