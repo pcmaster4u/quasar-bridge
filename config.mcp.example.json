@@ -232,18 +232,12 @@
   },
   "assistant_tools": {
     "enabled": true,
-    "web": true,
     "history": true,
     "time": true,
     "play_sound": false,
-    "updates": true,
-    "configuration": true,
     "timezone": "UTC",
     "max_rounds": 3,
     "max_calls": 4,
-    "web_timeout_ms": 8000,
-    "web_max_bytes": 1048576,
-    "web_max_chars": 12000,
     "history_max_scan_mb": 16,
     "mcp_servers": [
       {

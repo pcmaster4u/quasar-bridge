@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -54,121 +53,10 @@ func registerDiagnosticsAPI(mux *http.ServeMux, control diagnosticControl) {
 			maps.Copy(state, control.Status())
 		}
 		state["capabilities"] = map[string]bool{
-			"query": control.Engine != nil, "decide": control.Engine != nil, "config": control.Configuration != nil,
+			"query": control.Engine != nil, "decide": control.Engine != nil,
 			"history": control.Logs != nil && control.Logs.Config().Path != "",
 		}
 		writeDiagnosticJSON(w, http.StatusOK, state)
-	})
-	register("GET /diagnostics/api/config", func(w http.ResponseWriter, r *http.Request) {
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Configuration control is unavailable")
-			return
-		}
-		value, err := control.Configuration.Get(r.Context(), r.URL.Query().Get("section"))
-		writeDiagnosticResult(w, value, err)
-	})
-	register("POST /diagnostics/api/config", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Changes map[string]jsontext.Value `json:"changes"`
-		}
-		if !readDiagnosticJSON(w, r, &request) {
-			return
-		}
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Configuration control is unavailable")
-			return
-		}
-		value, err := control.Configuration.Set(r.Context(), request.Changes)
-		writeDiagnosticResult(w, value, err)
-	})
-	register("POST /diagnostics/api/apply", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Action string `json:"action"`
-		}
-		if !readDiagnosticJSON(w, r, &request) {
-			return
-		}
-		if request.Action != "reload" && request.Action != "restart" {
-			writeDiagnosticError(w, http.StatusBadRequest, "Configuration action must be reload or restart")
-			return
-		}
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Configuration control is unavailable")
-			return
-		}
-		value, err := control.Configuration.Apply(r.Context(), request.Action)
-		writeDiagnosticResult(w, value, err)
-	})
-	register("GET /diagnostics/api/routing", func(w http.ResponseWriter, r *http.Request) {
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Routing control is unavailable")
-			return
-		}
-		value, err := control.Configuration.GetRouting(r.Context())
-		writeDiagnosticResult(w, value, err)
-	})
-	register("POST /diagnostics/api/routing/preview", func(w http.ResponseWriter, r *http.Request) {
-		var draft struct {
-			Rule     bridge.RoutingRule `json:"rule"`
-			Text     string             `json:"text"`
-			WakeWord string             `json:"wake_word"`
-		}
-		if !readDiagnosticJSON(w, r, &draft) || !validDiagnosticText(w, draft.Text) {
-			return
-		}
-		// Evaluate the conditions even while the rule is unnamed or switched off.
-		if strings.TrimSpace(draft.Rule.Name) == "" {
-			draft.Rule.Name = "preview"
-		}
-		draft.Rule.Disabled = false
-		cfg := bridge.DefaultRoutingConfig()
-		cfg.Rules = []bridge.RoutingRule{draft.Rule}
-		policy, err := bridge.CompileRouting(cfg)
-		if err != nil {
-			writeDiagnosticResult(w, nil, err)
-			return
-		}
-		decision := policy.Preview(draft.Text, draft.WakeWord)
-		writeDiagnosticJSON(w, http.StatusOK, map[string]bool{"matched": decision.Source == "rule"})
-	})
-	register("POST /diagnostics/api/routing/rule", func(w http.ResponseWriter, r *http.Request) {
-		var mutation assistant.RoutingMutation
-		if !readDiagnosticJSON(w, r, &mutation) {
-			return
-		}
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Routing control is unavailable")
-			return
-		}
-		value, err := control.Configuration.MutateRouting(r.Context(), mutation)
-		writeDiagnosticResult(w, value, err)
-	})
-	register("POST /diagnostics/api/routing/options", func(w http.ResponseWriter, r *http.Request) {
-		var options assistant.RoutingOptions
-		if !readDiagnosticJSON(w, r, &options) {
-			return
-		}
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Routing control is unavailable")
-			return
-		}
-		value, err := control.Configuration.ConfigureRouting(r.Context(), options)
-		writeDiagnosticResult(w, value, err)
-	})
-	register("POST /diagnostics/api/route", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Text     string `json:"text"`
-			WakeWord string `json:"wake_word"`
-		}
-		if !readDiagnosticJSON(w, r, &request) || !validDiagnosticText(w, request.Text) {
-			return
-		}
-		if control.Configuration == nil {
-			writeDiagnosticError(w, http.StatusServiceUnavailable, "Routing control is unavailable")
-			return
-		}
-		value, err := control.Configuration.TestRouting(r.Context(), request.Text, request.WakeWord)
-		writeDiagnosticResult(w, value, err)
 	})
 	register("POST /diagnostics/api/decide", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {

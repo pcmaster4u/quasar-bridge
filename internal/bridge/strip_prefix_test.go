@@ -156,43 +156,30 @@ func TestStripModelPrefixAfterHomeRouting(t *testing.T) {
 	}
 }
 
-type prefixConfigurationCompleter struct{ completionFunc }
-
-func (c prefixConfigurationCompleter) CompleteConfiguration(ctx context.Context, messages []llm.Message) (string, error) {
-	return c.completionFunc(ctx, messages, false)
-}
-
 func TestRetryNormalizesHistoryAndPreservesStandaloneCommand(t *testing.T) {
-	for _, configuration := range []bool{false, true} {
-		t.Run(map[bool]string{false: "plain", true: "configuration"}[configuration], func(t *testing.T) {
-			var requests [][]llm.Message
-			answerer := completionFunc(func(_ context.Context, messages []llm.Message, _ bool) (string, error) {
-				requests = append(requests, slices.Clone(messages))
-				return "Ответ.", nil
-			})
-			e := &Engine{Configuration: configuration, StripPrefixes: DefaultStripPrefixes(), LLM: answerer}
-			if configuration {
-				e.Assistant = prefixConfigurationCompleter{answerer}
-			}
-			ctx := dialogue.WithSpeaker(t.Context(), "prefix-retry")
-			first := e.Prepare(ctx)
-			e.RecordDelivered(first, "спроси нейросеть: настройки quasar bridge", "Настройки доступны.", true, false)
-			second := e.Prepare(ctx)
-			e.RecordDelivered(second, "спроси свою модель: какие настройки quasar bridge включены", "Не могу ответить.", true, false)
-			result, err := e.Resolve(ctx, "спроси нейросеть")
-			if err != nil || result.Answer != "Ответ." {
-				t.Fatalf("result=%+v err=%v", result, err)
-			}
-			if len(requests) != 1 || len(requests[0]) != 4 {
-				t.Fatalf("requests=%+v", requests)
-			}
-			if requests[0][1].Content != "настройки quasar bridge" || requests[0][3].Content != "какие настройки quasar bridge включены" {
-				t.Fatalf("retry reintroduced prefixes: %+v", requests[0])
-			}
-			if requests[0][2].Content != "Настройки доступны." {
-				t.Fatalf("assistant context changed: %+v", requests[0])
-			}
-		})
+	var requests [][]llm.Message
+	answerer := completionFunc(func(_ context.Context, messages []llm.Message, _ bool) (string, error) {
+		requests = append(requests, slices.Clone(messages))
+		return "Ответ.", nil
+	})
+	e := &Engine{StripPrefixes: DefaultStripPrefixes(), LLM: answerer}
+	ctx := dialogue.WithSpeaker(t.Context(), "prefix-retry")
+	first := e.Prepare(ctx)
+	e.RecordDelivered(first, "спроси нейросеть: настройки quasar bridge", "Настройки доступны.", true, false)
+	second := e.Prepare(ctx)
+	e.RecordDelivered(second, "спроси свою модель: какие настройки quasar bridge включены", "Не могу ответить.", true, false)
+	result, err := e.Resolve(ctx, "спроси нейросеть")
+	if err != nil || result.Answer != "Ответ." {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if len(requests) != 1 || len(requests[0]) != 4 {
+		t.Fatalf("requests=%+v", requests)
+	}
+	if requests[0][1].Content != "настройки quasar bridge" || requests[0][3].Content != "какие настройки quasar bridge включены" {
+		t.Fatalf("retry reintroduced prefixes: %+v", requests[0])
+	}
+	if requests[0][2].Content != "Настройки доступны." {
+		t.Fatalf("assistant context changed: %+v", requests[0])
 	}
 }
 

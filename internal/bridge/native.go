@@ -671,10 +671,7 @@ func (n *Native) maybeResolve(p *nativeRequest) {
 		}
 		if err != nil {
 			n.discardSound(p)
-			if result.Route == "diagnostics" {
-				slog.Warn("native_diagnostics_failed", "request", requestTag(p.id), "error", err)
-				result.Answer = "Не удалось изменить сетевой доступ к веб-интерфейсу. Проверьте журнал Quasar Bridge."
-			} else if result.Route == "home" || result.Route == "assist" {
+			if result.Route == "home" || result.Route == "assist" {
 				result.Answer = "Не удалось подтвердить выполнение команды в умном доме."
 			} else {
 				result.Route = "llm"

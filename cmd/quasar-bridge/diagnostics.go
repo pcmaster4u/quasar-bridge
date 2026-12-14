@@ -19,9 +19,6 @@ var diagnosticsHTML string
 //go:embed diagnostics.js
 var diagnosticsJS string
 
-//go:embed diagnostics_routing.js
-var routingJS string
-
 //go:embed diagnostics_account.js
 var accountJS string
 
@@ -115,7 +112,6 @@ func registerDiagnostics(mux *http.ServeMux, logs *diagnosticLog, status func() 
 	for _, asset := range []struct{ path, contentType, body string }{
 		{"/diagnostics/{$}", "text/html; charset=utf-8", diagnosticsHTML},
 		{"/diagnostics/app.js", "text/javascript; charset=utf-8", diagnosticsJS},
-		{"/diagnostics/routing.js", "text/javascript; charset=utf-8", routingJS},
 		{"/diagnostics/account.js", "text/javascript; charset=utf-8", accountJS},
 		{"/diagnostics/callback.js", "text/javascript; charset=utf-8", callbackJS},
 		{"/diagnostics/theme.js", "text/javascript; charset=utf-8", themeJS},

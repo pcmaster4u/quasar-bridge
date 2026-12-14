@@ -7,16 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"quasarbridge/internal/configvoice"
 	"quasarbridge/internal/dialogue"
 	"quasarbridge/internal/journal"
 	"quasarbridge/internal/llm"
 )
 
 type Tools struct {
-	Config       Config
+	Config        Config
 	JournalConfig func() journal.Config
-	Configuration BridgeConfiguration
 	TTSMarkup     bool
 	Now           func() time.Time
 }
@@ -33,12 +31,6 @@ func (t *Tools) Definitions() []llm.Tool {
 				"kind":  map[string]any{"type": "string", "enum": []string{"voice", "audio"}},
 				"query": map[string]string{"type": "string"},
 			}, []string{"kind", "query"}))
-	}
-	if t.Config.Configuration && t.Configuration != nil {
-		tools = append(tools, configurationDefinitions()...)
-		if _, ok := t.Configuration.(BridgeRouting); ok {
-			tools = append(tools, routingDefinitions()...)
-		}
 	}
 	if t.Config.History {
 		tools = append(tools, definition("search_history", "Поиск сохранённых запросов колонки и доставленных ответов. query — ключевые слова (все должны встретиться), пустая строка — последние запросы. since/until — необязательные RFC3339 (until не включительно), limit от 1 до 20. Результаты от новых к старым.", map[string]any{"query": map[string]string{"type": "string"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20}, "since": map[string]string{"type": "string"}, "until": map[string]string{"type": "string"}}, []string{"query"}))
@@ -61,10 +53,6 @@ func (t *Tools) Call(ctx context.Context, name, args string) (any, error) {
 	switch {
 	case name == "search_tts_catalog" && t.TTSMarkup:
 		return searchTTSCatalog(args)
-	case (name == "get_quasar_bridge_routing" || name == "set_quasar_bridge_routing_rule" || name == "control_quasar_bridge_routing_rule" || name == "test_quasar_bridge_routing" || name == "configure_quasar_bridge_routing") && t.Config.Configuration && t.Configuration != nil:
-		return t.callRouting(ctx, name, args)
-	case (name == "get_quasar_bridge_config" || name == "set_quasar_bridge_config" || name == "apply_quasar_bridge_config") && t.Config.Configuration && t.Configuration != nil:
-		return t.callConfiguration(ctx, name, args)
 	case name == "play_sound" && t.Config.PlaySound:
 		return playSound(ctx, args)
 	case name == "search_history" && t.Config.History:
@@ -116,7 +104,7 @@ func historyQuestion(text string) bool {
 	return false
 }
 func (t *Tools) InitialCalls(text string) []llm.FunctionCall {
-	return t.initialCalls(text, false, t.configurationContextTool(text, nil))
+	return t.initialCalls(text, false)
 }
 
 // Followups inherit the topic, but temporal filters always come from this turn.
@@ -141,30 +129,12 @@ func (t *Tools) InitialCallsForConversation(messages []llm.Message) []llm.Functi
 			}
 		}
 	}
-	return t.initialCalls(text, history, t.configurationContextTool(text, messages[:last]))
+	return t.initialCalls(text, history)
 }
-func (t *Tools) configurationContextTool(text string, earlier []llm.Message) string {
-	if !t.Config.Configuration || t.Configuration == nil {
-		return ""
-	}
-	if configvoice.RoutingInConversation(text, earlier) {
-		if _, ok := t.Configuration.(BridgeRouting); ok {
-			return "get_quasar_bridge_routing"
-		}
-	}
-	if configvoice.InConversation(text, earlier) {
-		return "get_quasar_bridge_config"
-	}
-	return ""
-}
-func (t *Tools) initialCalls(text string, history bool, configurationTool string) []llm.FunctionCall {
+func (t *Tools) initialCalls(text string, history bool) []llm.FunctionCall {
 	var calls []llm.FunctionCall
 	if t.Config.Time {
 		calls = append(calls, llm.FunctionCall{Name: "current_time", Arguments: "{}"})
-	}
-	if configurationTool != "" {
-		calls = append(calls, llm.FunctionCall{Name: configurationTool, Arguments: "{}"})
-		return calls
 	}
 	history = history || historyQuestion(text)
 	text = dialogue.Normalize(text)

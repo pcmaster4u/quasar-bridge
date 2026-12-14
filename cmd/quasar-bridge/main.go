@@ -235,10 +235,6 @@ func main() {
 		}
 		return client.Query(ctx, text)
 	}
-	engine.Configuration = cfg.AssistantTools.Enabled && cfg.AssistantTools.Configuration
-	if cfg.Mode == "hybrid" {
-		engine.Diagnostics = configuration.SetDiagnosticsNetworkAccess
-	}
 	var hc *home.Controller
 	if endpoint := os.Getenv("QUASAR_HOME_MCP_URL"); endpoint != "" {
 		hc = &home.Controller{Tools: &home.MCP{URL: endpoint}, Planner: lc}
@@ -256,7 +252,7 @@ func main() {
 			}
 			return c
 		}
-		tools := &assistant.Tools{Configuration: configuration, Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
+		tools := &assistant.Tools{Config: cfg.AssistantTools, JournalConfig: source, TTSMarkup: cfg.LLMTTSMarkup}
 		snapshot := assistant.NewSnapshot(cfg.HomeSnapshot, cfg.AssistantTools)
 		go snapshot.Run(ctx)
 		engine.Assistant = &assistant.Agent{Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
@@ -420,7 +416,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-reloads:
-				if _, err := configuration.Apply(ctx, "reload"); err != nil {
+				if err := configuration.Reload(ctx); err != nil {
 					slog.Warn("routing_reload_rejected", "error", err)
 					continue
 				}

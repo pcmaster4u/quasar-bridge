@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"quasarbridge/internal/claim"
-	"quasarbridge/internal/configvoice"
 	"quasarbridge/internal/dialogue"
 	"strings"
 	"sync"
@@ -24,17 +23,15 @@ type HomeHandler interface {
 	Handle(context.Context, string) (string, error)
 }
 type Engine struct {
-	Claimer       claim.Claimer
-	ClaimMode     string
-	Configuration bool
-	SystemPrompt  string
-	Diagnostics   func(context.Context, bool) (string, error)
-	LLM           Completer
-	Assistant     Completer
-	Home          HomeHandler
-	Assist        AssistHandler
-	Dialogue      *dialogue.Store
-	TTSMarkup     bool
+	Claimer      claim.Claimer
+	ClaimMode    string
+	SystemPrompt string
+	LLM          Completer
+	Assistant    Completer
+	Home         HomeHandler
+	Assist       AssistHandler
+	Dialogue     *dialogue.Store
+	TTSMarkup    bool
 	// StripPrefixes are model addresses removed only from outbound requests.
 	// An empty list disables stripping.
 	StripPrefixes []string
@@ -98,14 +95,6 @@ func (e *Engine) ResolveDecision(ctx context.Context, text string, decision Rout
 	switch route {
 	case "assist":
 		return e.resolveAssist(ctx, text, ticket)
-	case "diagnostics":
-		enabled, ok := configvoice.DiagnosticsCommand(text)
-		if !ok || e.Diagnostics == nil {
-			return result, errors.New("live diagnostics control is unavailable")
-		}
-		answer, err := e.Diagnostics(ctx, enabled)
-		result.Answer = answer
-		return result, err
 	case "home":
 		if e.Home == nil {
 			return Resolution{Route: "yandex"}, nil
@@ -237,12 +226,6 @@ func (e *Engine) Decide(ctx context.Context, text string) (decision RouteDecisio
 	}()
 	awaitingHomeReply := snapshot.Route == "home" && e.dialogue().TakeHomeQuestion(ctx, ticket)
 	p := e.policy()
-	if _, ok := configvoice.DiagnosticsCommand(text); ok {
-		return RouteDecision{Route: "diagnostics", Source: "bridge_diagnostics"}
-	}
-	if e.Configuration && configvoice.InConversation(text, snapshot.Messages) {
-		return RouteDecision{Route: "llm", Source: "bridge_configuration"}
-	}
 	if isRetryCommand(text) {
 		return RouteDecision{Route: "llm", Source: "dialogue_retry"}
 	}

@@ -62,9 +62,6 @@ func (c *configurationControl) saveChatGPTModel(ctx context.Context, expected, m
 	if !state.Writable {
 		return nil, errors.New("Модель задана окружением службы. Измените QUASAR_LLM_MODEL в настройках запуска.")
 	}
-	if c.restartPending() {
-		return nil, errors.New("restart already scheduled; wait for the new process")
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
