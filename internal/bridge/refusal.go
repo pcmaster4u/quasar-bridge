@@ -12,9 +12,18 @@ import (
 const refusalWindowRunes = 320
 
 type refusalWindow struct {
-	text   string
-	closed bool
-	unsafe bool
+	text     string
+	closed   bool
+	unsafe   bool
+	extended bool
+}
+
+// leadActionRefusal reports a first sentence that refuses some other action,
+// e.g. «Выключить свет в гостиной я сейчас не могу.»: Alice mixes the previous
+// command into the answer, and the refusal of the actual question follows.
+func leadActionRefusal(text string) bool {
+	s := stripRefusalLead(strings.Join(strings.Fields(strings.ToLower(text)), " "))
+	return strings.Contains(s, "не могу") && !strings.HasPrefix(s, "не ") && !strings.HasPrefix(s, "я не ")
 }
 
 // append accepts both speech deltas and cumulative text snapshots.
@@ -34,6 +43,10 @@ func (w *refusalWindow) append(text string) string {
 		w.text += string(r)
 		count++
 		if strings.ContainsRune(".!?…\n", r) {
+			if !w.extended && leadActionRefusal(w.text) {
+				w.extended = true
+				continue
+			}
 			w.closed = true
 			break
 		}
@@ -83,8 +96,8 @@ func (n *Native) refusalCandidateLocked(p *nativeRequest, e *server.TServerMessa
 }
 
 func defaultRefusalConfig() RefusalConfig {
-	markers := []string{"не знаю", "не в курсе", "не нашла подходящих устройств", "не нашел подходящих устройств", "не нашёл подходящих устройств", "понятия не имею", "затрудняюсь", "нет данных", "нет доступа", "не могу ответить", "не могу помочь", "не могу обсуждать", "не могу выполнить", "не могу понять", "не буду отвечать", "не поняла", "не понял", "не понимаю", "не удалось понять", "не умею", "не отвечу", "нет информации", "я не вижу показания", "я не вижу показаний", "я не вижу данных", "мне не известно", "мне неизвестно"}
-	prefixes := []string{"не могу", "я не могу", "я не буду", "не буду", "не поняла", "я не поняла", "не понял", "я не понял", "извините", "простите", "к сожалению", "не знаю", "я не знаю", "я пока не умею", "пока не умею", "увы", "не в курсе", "я не в курсе", "я не нашла подходящих устройств", "я не нашел подходящих устройств", "я не нашёл подходящих устройств", "не нашла подходящих устройств", "не нашел подходящих устройств", "не нашёл подходящих устройств", "понятия не имею", "я понятия не имею", "затрудняюсь", "я затрудняюсь", "нет данных", "нет доступа", "у меня нет данных", "у меня нет доступа", "этого я не знаю", "этого не знаю", "у меня нет информации", "я не вижу", "мне не известно", "мне неизвестно"}
+	markers := []string{"не знаю", "не в курсе", "не нашла подходящих устройств", "не нашел подходящих устройств", "не нашёл подходящих устройств", "понятия не имею", "затрудняюсь", "нет данных", "нет доступа", "не могу ответить", "не могу помочь", "не могу обсуждать", "не могу выполнить", "не могу понять", "не буду отвечать", "не поняла", "не понял", "не понимаю", "не удалось понять", "не умею", "не отвечу", "нет информации", "я не вижу показания", "я не вижу показаний", "я не вижу данных", "не вижу, кто", "не вижу, когда", "не вижу, где", "не вижу, сколько", "мне не видно", "мне это не видно", "мне не известно", "мне неизвестно"}
+	prefixes := []string{"не могу", "я не могу", "я не буду", "не буду", "не поняла", "я не поняла", "не понял", "я не понял", "извините", "простите", "к сожалению", "не знаю", "я не знаю", "я пока не умею", "пока не умею", "увы", "не в курсе", "я не в курсе", "я не нашла подходящих устройств", "я не нашел подходящих устройств", "я не нашёл подходящих устройств", "не нашла подходящих устройств", "не нашел подходящих устройств", "не нашёл подходящих устройств", "понятия не имею", "я понятия не имею", "затрудняюсь", "я затрудняюсь", "нет данных", "нет доступа", "у меня нет данных", "у меня нет доступа", "этого я не знаю", "этого не знаю", "у меня нет информации", "я не вижу", "не вижу", "мне не известно", "мне неизвестно"}
 	return RefusalConfig{Enabled: true, Prefixes: prefixes, ContainsAny: markers}
 }
 
@@ -123,6 +136,15 @@ func (p *RoutingPolicy) refusalAnswer(text, question string) bool {
 				if refusalTermIn(s, phrase) && !refusalTermIn(question, phrase) {
 					return true
 				}
+			}
+		}
+	}
+	// «Выключить свет я сейчас не могу. А кто дома, я не знаю.»: the first
+	// sentence belongs to the previous command, the refusal comes after it.
+	if first, rest, ok := strings.Cut(s, ". "); ok && leadActionRefusal(first) {
+		for _, phrase := range p.refusalPhrases {
+			if refusalTermIn(rest, phrase) && !refusalTermIn(question, phrase) {
+				return true
 			}
 		}
 	}

@@ -246,12 +246,16 @@ func TestObservedRefusalAndNormalAnswers(t *testing.T) {
 		"Этого я не знаю: я не вижу, кто и когда приходит домой.":                         true,
 		"Этого я не знаю: у меня нет данных о том, когда включали кондиционер в спальне.": true,
 		"Не нашла подходящих устройств. Проверьте настройки умного дома.":                 true,
-		"Хм, этого не знаю.":               true,
-		"Боюсь, у меня нет информации.":    true,
-		"Ой, я не вижу показания.":         true,
-		"Мне не известно, кто дома.":       true,
-		"Мне неизвестно, кто дома.":        true,
-		"Горячей воды хватит на один душ.": false,
+		"Хм, этого не знаю.":            true,
+		"Боюсь, у меня нет информации.": true,
+		"Ой, я не вижу показания.":      true,
+		"Мне не известно, кто дома.":    true,
+		"Мне неизвестно, кто дома.":     true,
+		// 15.12: Alice mixes the previous command into the answer.
+		"Выключить свет в гостиной я сейчас не могу. А кто последним пришёл домой, я не знаю: мне это не видно.": true,
+		"Не вижу, кто сейчас дома. А кондиционер в спальне я включить не могу.":                                  true,
+		"Выключить свет в гостиной я сейчас не могу. Температура в спальне 20 градусов.":                         false,
+		"Горячей воды хватит на один душ.":                                                                       false,
 		"Сделано": false,
 		// «я не вижу» alone is not a refusal marker.
 		"Я не вижу проблем: все двери закрыты.": false,
@@ -408,4 +412,21 @@ func TestNativeRefusalFailureReplyAndDetectionLog(t *testing.T) {
 		}
 	}
 	t.Fatal("missing error reply")
+}
+
+func TestRefusalWindowExtendsOverLeadActionRefusal(t *testing.T) {
+	var w refusalWindow
+	text := w.append("Выключить свет в гостиной я сейчас не могу.")
+	if w.closed {
+		t.Fatal("window closed before the second sentence")
+	}
+	text = w.append(" А кто последним пришёл домой, я не знаю.")
+	if !w.closed || !IsRefusal(text) {
+		t.Fatalf("second sentence not caught: closed=%v text=%q", w.closed, text)
+	}
+	var plain refusalWindow
+	plain.append("Не могу ответить.")
+	if !plain.closed {
+		t.Fatal("a plain refusal must close at its first sentence")
+	}
 }
