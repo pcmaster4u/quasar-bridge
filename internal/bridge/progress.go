@@ -110,7 +110,17 @@ func (p *nativeRequest) applicationID() string {
 	return p.id
 }
 func (n *Native) beginDeferred(p *nativeRequest) error {
-	r := &response.TAliceResponseProto{Header: &response.TAliceResponseProto_THeader{RequestId: new(p.applicationID()), ResponseId: new(p.responseID), DialogId: new(p.request.GetHeader().GetDialogId()), SequenceNumber: new(p.request.GetHeader().GetSequenceNumber())}, VoiceResponse: &response.TAliceResponseProto_TVoiceResponse{HasVoiceResponse: true, OutputSpeech: &response.TAliceResponseProto_TVoiceResponse_TOutputSpeech{Text: new("")}}, Response: &response.TAliceResponseProto_TResponse{IsStreaming: true, Directives: []*directive.TDirective{{Type: "client_action", Name: "tts_play_placeholder"}}}}
+	n.mu.Lock()
+	openStream := p.cloudEnvelope
+	n.mu.Unlock()
+	if openStream {
+		// The station already holds the cloud's streaming envelope with its
+		// placeholder and animation. A second envelope for the same request
+		// leaves it waiting forever; continue the open stream instead.
+		slog.Info("native_progress_on_cloud_stream", "request", requestTag(p.id))
+		return n.continueDeferred(p)
+	}
+	r :=&response.TAliceResponseProto{Header: &response.TAliceResponseProto_THeader{RequestId: new(p.applicationID()), ResponseId: new(p.responseID), DialogId: new(p.request.GetHeader().GetDialogId()), SequenceNumber: new(p.request.GetHeader().GetSequenceNumber())}, VoiceResponse: &response.TAliceResponseProto_TVoiceResponse{HasVoiceResponse: true, OutputSpeech: &response.TAliceResponseProto_TVoiceResponse_TOutputSpeech{Text: new("")}}, Response: &response.TAliceResponseProto_TResponse{IsStreaming: true, Directives: []*directive.TDirective{{Type: "client_action", Name: "tts_play_placeholder"}}}}
 	// Station schedules post-speech listening from the initial stream envelope.
 	// Only retry is guaranteed informational; other routes may start silent media.
 	r.VoiceResponse.ShouldListen = n.ShouldListen && p.listenOnStreamStart && reply.ListeningAllowed(p.ctx)
@@ -122,6 +132,12 @@ func (n *Native) beginDeferred(p *nativeRequest) error {
 	if err := n.down(p.ctx, websocket.MessageBinary, b); err != nil {
 		return err
 	}
+	return n.continueDeferred(p)
+}
+
+// continueDeferred sends the first empty chunk and starts the placeholder
+// synthesis that supplies the provider's Opus headers.
+func (n *Native) continueDeferred(p *nativeRequest) error {
 	if err := n.deferredPart(p, "", "", false); err != nil {
 		return err
 	}

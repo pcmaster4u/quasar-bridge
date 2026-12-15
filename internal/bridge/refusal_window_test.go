@@ -312,13 +312,22 @@ func TestStreamingAnimationBeforeFinalAnswer(t *testing.T) {
 			}
 			timeout := time.NewTimer(time.Second)
 			defer timeout.Stop()
+			envelopes := 0
 			for {
 				select {
 				case f := <-down:
+					if f.Server.GetEvent().GetAliceResponse() != nil {
+						envelopes++
+					}
 					r := f.Server.GetEvent().GetDeferredAliceResponse()
 					if r.GetIsLast() {
 						if got := r.GetBaseResponse().GetText(); got != want {
 							t.Fatalf("final answer = %q, want %q", got, want)
+						}
+						// The cloud's envelope already reached the station: a
+						// second one for the same request would hang it.
+						if envelopes != 1 {
+							t.Fatalf("streaming envelopes sent down = %d, want 1", envelopes)
 						}
 						return
 					}

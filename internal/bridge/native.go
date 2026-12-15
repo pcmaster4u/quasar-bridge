@@ -59,6 +59,7 @@ type nativeRequest struct {
 	streaming                       bool
 	listenOnStreamStart             bool
 	partial                         uint32
+	cloudEnvelope                   bool // the cloud's streaming AliceResponse already reached the station
 	responseID                      string
 	final                           bool
 	aggregateSeen                   bool
@@ -557,6 +558,9 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 	emptyFinal := false
 	switch f.Kind() {
 	case "AliceResponse":
+		if p.cloud && e.GetAliceResponse().GetResponse().GetIsStreaming() {
+			p.cloudEnvelope = true
+		}
 		if !p.cloud {
 			p.canceled = true
 			p.cancel()
