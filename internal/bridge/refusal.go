@@ -23,7 +23,22 @@ type refusalWindow struct {
 // command into the answer, and the refusal of the actual question follows.
 func leadActionRefusal(text string) bool {
 	s := stripRefusalLead(strings.Join(strings.Fields(strings.ToLower(text)), " "))
-	return strings.Contains(s, "не могу") && !strings.HasPrefix(s, "не ") && !strings.HasPrefix(s, "я не ")
+	if !strings.Contains(s, "не могу") || strings.HasPrefix(s, "не ") || strings.HasPrefix(s, "я не ") {
+		return false
+	}
+	// A sentence that is a refusal by itself must not wait for a second one:
+	// the speech may start first and the interception would be lost.
+	for _, lead := range []string{"извините", "простите", "к сожалению"} {
+		if strings.HasPrefix(s, lead) {
+			return false
+		}
+	}
+	for _, marker := range defaultRefusalConfig().ContainsAny {
+		if strings.Contains(s, marker) {
+			return false
+		}
+	}
+	return true
 }
 
 // append accepts both speech deltas and cumulative text snapshots.
@@ -119,6 +134,18 @@ func refusalTermIn(text, term string) bool {
 	return false
 }
 
+// cutSentence splits at the first sentence end (.!?… followed by a space), the
+// same ends that close refusalWindow; «21.5» has no space and stays whole.
+func cutSentence(s string) (string, string, bool) {
+	rs := []rune(s)
+	for i := 0; i+1 < len(rs); i++ {
+		if strings.ContainsRune(".!?…", rs[i]) && rs[i+1] == ' ' {
+			return string(rs[:i+1]), string(rs[i+2:]), true
+		}
+	}
+	return s, "", false
+}
+
 func (p *RoutingPolicy) refusalAnswer(text, question string) bool {
 	if !p.refusalEnabled {
 		return false
@@ -141,7 +168,7 @@ func (p *RoutingPolicy) refusalAnswer(text, question string) bool {
 	}
 	// «Выключить свет я сейчас не могу. А кто дома, я не знаю.»: the first
 	// sentence belongs to the previous command, the refusal comes after it.
-	if first, rest, ok := strings.Cut(s, ". "); ok && leadActionRefusal(first) {
+	if first, rest, ok := cutSentence(s); ok && leadActionRefusal(first) {
 		for _, phrase := range p.refusalPhrases {
 			if refusalTermIn(rest, phrase) && !refusalTermIn(question, phrase) {
 				return true

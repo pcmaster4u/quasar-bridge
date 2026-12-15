@@ -566,6 +566,11 @@ func (n *Native) Server(ctx context.Context, k websocket.MessageType, data []byt
 			p.cancel()
 			slog.Warn("native_approval_not_honored", "request", requestTag(p.id))
 		}
+	case "DeferredAliceResponse":
+		// Chunks the station already got keep their numbers; ours continue them.
+		if p.cloud && !p.local {
+			p.partial = max(p.partial, e.GetDeferredAliceResponse().GetResponsePartialNum())
+		}
 	case "ServerRequestReady":
 		slog.Info("native_server_ready", "request", requestTag(p.id))
 	case "AsrResult":

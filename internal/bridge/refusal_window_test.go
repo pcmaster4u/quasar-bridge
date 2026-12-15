@@ -255,6 +255,8 @@ func TestObservedRefusalAndNormalAnswers(t *testing.T) {
 		"Выключить свет в гостиной я сейчас не могу. А кто последним пришёл домой, я не знаю: мне это не видно.": true,
 		"Не вижу, кто сейчас дома. А кондиционер в спальне я включить не могу.":                                  true,
 		"Выключить свет в гостиной я сейчас не могу. Температура в спальне 20 градусов.":                         false,
+		"Выключить свет в гостиной я сейчас не могу! А кто дома, я не знаю.":                                     true,
+		"Выключить свет в гостиной я сейчас не могу… Кто дома, я не знаю.":                                       true,
 		"Горячей воды хватит на один душ.":                                                                       false,
 		"Сделано": false,
 		// «я не вижу» alone is not a refusal marker.
@@ -424,9 +426,46 @@ func TestRefusalWindowExtendsOverLeadActionRefusal(t *testing.T) {
 	if !w.closed || !IsRefusal(text) {
 		t.Fatalf("second sentence not caught: closed=%v text=%q", w.closed, text)
 	}
-	var plain refusalWindow
-	plain.append("Не могу ответить.")
-	if !plain.closed {
-		t.Fatal("a plain refusal must close at its first sentence")
+	for _, first := range []string{"Не могу ответить.", "Извините, я не могу ответить.", "К сожалению, я не могу этого сделать.", "Я не могу помочь."} {
+		var plain refusalWindow
+		plain.append(first)
+		if !plain.closed {
+			t.Fatalf("a plain refusal %q must close at its first sentence", first)
+		}
+	}
+}
+
+func TestFallbackContinuesCloudPartialNumbers(t *testing.T) {
+	n, p, _, down := refusalTestNative(t, fallbackResolver{})
+	n.ProgressWatchdogAfter = 5 * time.Millisecond
+	p.text = "кто сейчас дома"
+	first := wire.Decode(deferredChunk(p.id, "Не зна"), wire.ServerToClient)
+	first.Server.GetEvent().GetDeferredAliceResponse().ResponsePartialNum = 3
+	b, err := first.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, frame := range [][]byte{b, deferredChunk(p.id, "ю…")} {
+		if err := n.Server(t.Context(), websocket.MessageBinary, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case f := <-down:
+			r := f.Server.GetEvent().GetDeferredAliceResponse()
+			if r == nil || string(f.Raw) == string(b) {
+				continue
+			}
+			if r.GetResponsePartialNum() <= 3 {
+				t.Fatalf("partial %d does not continue the cloud's 3", r.GetResponsePartialNum())
+			}
+			if r.GetIsLast() {
+				return
+			}
+		case <-timeout:
+			t.Fatal("missing final chunk")
+		}
 	}
 }
