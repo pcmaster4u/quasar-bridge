@@ -397,6 +397,9 @@ WebSocket, native-протокол и маршруты; `internal/assistant`, `i
 `internal/home` содержит HA MCP-клиент и планировщик;
 `internal/assistant` выполняет LLM-инструменты, `internal/dialogue` хранит контекст.
 `internal/assistant/snapshot.go` обновляет снимок дома через MCP;
+`internal/bridge/proxy.go` выбирает сервер для relay и проверяет служебный токен;
+`cmd/quasar-bridge/speakers.go` выбирает снимок по IP или device_id
+([серверный режим и Docker](docs/next/server-mode.md)).
 `internal/assistant/fallback.go` подключает запасную модель для информационных
 вопросов ([настройка и ограничения](docs/next/fallback.md));
 `internal/latency` собирает этапы задержки локального ответа без текстов

@@ -2,8 +2,13 @@ package bridge
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"quasarbridge/internal/assistant"
 	"quasarbridge/internal/journal"
 	"strings"
 	"sync"
@@ -13,11 +18,16 @@ import (
 )
 
 type Proxy struct {
-	Journal       *journal.Writer
-	Subscriptions *SubscriptionMonitor
-	Upstream      string
-	Observer      func(direction string, kind websocket.MessageType, data []byte)
-	NewSession    func(context.Context, Sender, Sender) Session
+	Role           string
+	Token          string
+	RelayUpstreams []string
+	mu             sync.Mutex
+	failedUntil    map[string]time.Time
+	Journal        *journal.Writer
+	Subscriptions  *SubscriptionMonitor
+	Upstream       string
+	Observer       func(direction string, kind websocket.MessageType, data []byte)
+	NewSession     func(context.Context, Sender, Sender) Session
 }
 
 type Sender func(context.Context, websocket.MessageType, []byte) error
@@ -28,30 +38,25 @@ type Session interface {
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	u, err := url.Parse(p.Upstream)
-	if err != nil || u.Host == "" {
-		http.Error(w, "invalid upstream", http.StatusBadGateway)
-		return
-	}
-	if r.URL.RawQuery != "" {
-		if u.RawQuery != "" {
-			u.RawQuery += "&"
+	if p.Role == "server" {
+		got, want := sha256.Sum256([]byte(r.Header.Get("X-Bridge-Token"))), sha256.Sum256([]byte(p.Token))
+		if p.Token == "" || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
 		}
-		u.RawQuery += r.URL.RawQuery
 	}
 	headers := r.Header.Clone()
 	for _, key := range []string{"Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Extensions", "Sec-WebSocket-Protocol"} {
 		headers.Del(key)
 	}
+	headers.Del("X-Bridge-Token")
 	var protocols []string
 	for value := range strings.SplitSeq(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
 		if value = strings.TrimSpace(value); value != "" {
 			protocols = append(protocols, value)
 		}
 	}
-	dialCtx, dialCancel := context.WithTimeout(r.Context(), 15*time.Second)
-	up, _, err := websocket.Dial(dialCtx, u.String(), &websocket.DialOptions{HTTPHeader: headers, Subprotocols: protocols})
-	dialCancel()
+	up, u, relay, err := p.connect(r, headers, protocols)
 	if err != nil {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 		return
@@ -70,10 +75,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	up.SetReadLimit(8 << 20)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
+	remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ctx = assistant.WithSnapshotRemote(ctx, remote)
 	var session Session
 	var trace *conversation
 	downSend := Sender(down.Write)
-	if p.Journal != nil {
+	if p.Journal != nil && !relay {
 		trace = newConversation(p.Journal)
 		if p.NewSession != nil {
 			trace.initialRoute = ""
@@ -86,13 +93,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
-	if p.NewSession != nil {
+	if p.NewSession != nil && !relay {
 		session = p.NewSession(ctx, up.Write, downSend)
 		if n, ok := session.(*Native); ok && trace != nil {
 			n.OnRoute = trace.route
 		}
 	}
-	if p.Subscriptions != nil {
+	if p.Subscriptions != nil && !relay {
 		session = p.Subscriptions.NewSession(up.Write, downSend, session)
 	}
 	if session != nil {
@@ -139,4 +146,56 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	wg.Go(func() { copyMessages(up, down, "client") })
 	wg.Go(func() { copyMessages(down, up, "server") })
 	wg.Wait()
+}
+
+func (p *Proxy) connect(r *http.Request, headers http.Header, protocols []string) (*websocket.Conn, *url.URL, bool, error) {
+	dial := func(raw string, relay bool) (*websocket.Conn, *url.URL, error) {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return nil, nil, fmt.Errorf("invalid upstream")
+		}
+		if r.URL.RawQuery != "" {
+			if u.RawQuery != "" {
+				u.RawQuery += "&"
+			}
+			u.RawQuery += r.URL.RawQuery
+		}
+		h := headers.Clone()
+		timeout := 15 * time.Second
+		if relay {
+			h.Set("X-Bridge-Token", p.Token)
+			timeout = 3 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		// Do not forward credentials to a redirect target.
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		c, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: h, Subprotocols: protocols, HTTPClient: client})
+		return c, u, err
+	}
+	if p.Role == "relay" {
+		for _, raw := range p.RelayUpstreams {
+			p.mu.Lock()
+			skip := time.Now().Before(p.failedUntil[raw])
+			p.mu.Unlock()
+			if skip {
+				continue
+			}
+			c, u, err := dial(raw, true)
+			if err == nil {
+				return c, u, true, nil
+			}
+			if r.Context().Err() != nil {
+				return nil, nil, false, r.Context().Err()
+			}
+			p.mu.Lock()
+			if p.failedUntil == nil {
+				p.failedUntil = make(map[string]time.Time)
+			}
+			p.failedUntil[raw] = time.Now().Add(30 * time.Second)
+			p.mu.Unlock()
+		}
+	}
+	c, u, err := dial(p.Upstream, false)
+	return c, u, false, err
 }

@@ -1,0 +1,15 @@
+.git
+private
+runtime
+bin
+dist
+certs
+_data
+config*.json
+!config*.example.json
+**/*.env
+**/*.key
+**/*.pem
+**/*.jsonl*
+**/*.log
+**/secrets*

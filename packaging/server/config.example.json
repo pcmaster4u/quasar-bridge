@@ -1,0 +1,14 @@
+{
+  "role": "server",
+  "listen": "0.0.0.0:8443",
+  "mode": "hybrid",
+  "llm_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "llm_model": "gemini-3-flash-preview",
+  "conversation_log": {"path": "/data/conversations.jsonl"},
+  "speakers": {
+    "192.0.2.111": {"name": "Офис", "thermometer_entity_id": "sensor.office_temperature"},
+    "192.0.2.112": {"name": "Спальня", "thermometer_entity_id": "sensor.bedroom_temperature"},
+    "192.0.2.113": {"name": "Гостиная", "thermometer_entity_id": "sensor.living_temperature"},
+    "192.0.2.114": {"name": "Кухня", "thermometer_entity_id": "sensor.living_temperature"}
+  }
+}

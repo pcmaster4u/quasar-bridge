@@ -33,6 +33,9 @@ type diagnosticsConfig struct {
 }
 
 type config struct {
+	Role               string                   `json:"role,omitempty"`
+	RelayUpstreams     []string                 `json:"relay_upstreams,omitempty"`
+	Speakers           map[string]speakerConfig `json:"speakers,omitempty"`
 	Claim              claim.Config             `json:"claim"`
 	Assist             assist.Config            `json:"assist"`
 	Diagnostics        diagnosticsConfig        `json:"diagnostics"`
@@ -87,6 +90,7 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		return cfg, errors.New("invalid configuration JSON")
 	}
 	for name, target := range map[string]*string{
+		"QUASAR_ROLE":   &cfg.Role,
 		"QUASAR_LISTEN": &cfg.Listen, "QUASAR_UPSTREAM": &cfg.Upstream,
 		"QUASAR_TLS_CERT": &cfg.TLSCert, "QUASAR_TLS_KEY": &cfg.TLSKey,
 		"QUASAR_MODE": &cfg.Mode, "QUASAR_LLM_BASE_URL": &cfg.LLMBaseURL,
@@ -97,6 +101,40 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	} {
 		if value, ok := os.LookupEnv(name); ok {
 			*target = value
+		}
+	}
+	if value, ok := os.LookupEnv("QUASAR_RELAY_UPSTREAMS"); ok {
+		cfg.RelayUpstreams = nil
+		for item := range strings.SplitSeq(value, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				cfg.RelayUpstreams = append(cfg.RelayUpstreams, item)
+			}
+		}
+	}
+	if cfg.Role != "" && cfg.Role != "relay" && cfg.Role != "server" {
+		return cfg, errors.New("role must be relay or server")
+	}
+	if cfg.Role == "server" && os.Getenv("QUASAR_SERVER_TOKEN") == "" {
+		return cfg, errors.New("server role requires QUASAR_SERVER_TOKEN")
+	}
+	if len(cfg.RelayUpstreams) > 8 {
+		return cfg, errors.New("too many relay upstreams")
+	}
+	for _, upstream := range cfg.RelayUpstreams {
+		if !validEndpoint(upstream, "ws", "wss") {
+			return cfg, errors.New("invalid relay upstream URL")
+		}
+	}
+	for key, speaker := range cfg.Speakers {
+		if strings.TrimSpace(key) == "" {
+			return cfg, errors.New("empty speaker key")
+		}
+		if speaker.Thermometer != "" {
+			check := assistant.DefaultSnapshotConfig()
+			check.Entities = []string{speaker.Thermometer}
+			if err := check.Validate(cfg.AssistantTools); err != nil {
+				return cfg, err
+			}
 		}
 	}
 	if value, ok := os.LookupEnv("QUASAR_LLM_CHAT_PARAMETERS"); ok {
@@ -242,6 +280,16 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	}
 	if err := cfg.HomeSnapshot.Validate(cfg.AssistantTools); err != nil {
 		return cfg, err
+	}
+	for _, speaker := range cfg.Speakers {
+		if speaker.Thermometer == "" {
+			continue
+		}
+		snapshot := cfg.HomeSnapshot
+		snapshot.Entities = append(append([]string(nil), snapshot.Entities...), speaker.Thermometer)
+		if err := snapshot.Validate(cfg.AssistantTools); err != nil {
+			return cfg, err
+		}
 	}
 	if err := cfg.AssistantTools.Validate(); err != nil {
 		return cfg, err

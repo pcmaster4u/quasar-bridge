@@ -167,7 +167,7 @@ func main() {
 	}
 	var clientCount, serverCount atomic.Int64
 	subscriptions := new(bridge.SubscriptionMonitor)
-	proxy := &bridge.Proxy{Subscriptions: subscriptions, Upstream: cfg.Upstream, Observer: func(direction string, kind websocket.MessageType, data []byte) {
+	proxy := &bridge.Proxy{Role: cfg.Role, Token: os.Getenv("QUASAR_SERVER_TOKEN"), RelayUpstreams: cfg.RelayUpstreams, Subscriptions: subscriptions, Upstream: cfg.Upstream, Observer: func(direction string, kind websocket.MessageType, data []byte) {
 		d := wire.ClientToServer
 		var count int64
 		if direction == "server" {
@@ -270,6 +270,7 @@ func main() {
 		}
 		go snapshot.Run(ctx)
 		primary := &assistant.Agent{PromptProfile: cfg.AssistantTools.PromptProfile, QuestionTools: cfg.AssistantTools.QuestionTools, Snapshot: snapshot, QuestionMaxRounds: cfg.AssistantTools.QuestionMaxRounds, Client: lc, Tools: tools, SystemPrompt: cfg.AssistantTools.SystemPrompt, MaxRounds: cfg.AssistantTools.MaxRounds, MaxCalls: cfg.AssistantTools.MaxCalls}
+		primary.SnapshotFor = speakerSnapshots(ctx, cfg, snapshot)
 		if cfg.LLMFallback.enabled() {
 			fb, err := newFallbackClient(cfg, os.Getenv)
 			if err != nil {

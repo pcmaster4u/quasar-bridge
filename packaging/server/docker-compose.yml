@@ -1,0 +1,21 @@
+services:
+  bridge:
+    build:
+      context: ../..
+      dockerfile: packaging/server/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    env_file:
+      - ${QUASAR_SECRETS_FILE:?Set absolute path to secrets env file outside the repository}
+    environment:
+      QUASAR_ROLE: server
+      QUASAR_LISTEN: "0.0.0.0:8443"
+    volumes:
+      - ${QUASAR_CONFIG_FILE:?Set absolute path to server config}:/config/config.json:ro
+      - ${QUASAR_DATA_DIR:?Set absolute path to writable data directory}:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
