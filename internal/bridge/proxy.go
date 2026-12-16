@@ -66,7 +66,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if proto := up.Subprotocol(); proto != "" {
 		selected = []string{proto}
 	}
-	down, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: selected, OriginPatterns: []string{u.Hostname()}})
+	down, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: selected, OriginPatterns: p.originPatterns(u)})
 	if err != nil {
 		return
 	}
@@ -198,4 +198,14 @@ func (p *Proxy) connect(r *http.Request, headers http.Header, protocols []string
 	}
 	c, u, err := dial(p.Upstream, false)
 	return c, u, false, err
+}
+
+// originPatterns accepts the chosen upstream host and the original Yandex host, so a relay
+// keeps accepting the Origin the speaker sends to Yandex.
+func (p *Proxy) originPatterns(u *url.URL) []string {
+	patterns := []string{u.Hostname()}
+	if y, err := url.Parse(p.Upstream); err == nil && y.Hostname() != "" && y.Hostname() != u.Hostname() {
+		patterns = append(patterns, y.Hostname())
+	}
+	return patterns
 }
