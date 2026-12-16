@@ -129,9 +129,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		if strings.TrimSpace(key) == "" {
 			return cfg, errors.New("empty speaker key")
 		}
-		if speaker.Thermometer != "" {
+		if len(speaker.extra()) > 0 {
 			check := assistant.DefaultSnapshotConfig()
-			check.Entities = []string{speaker.Thermometer}
+			check.Entities = speaker.extra()
 			if err := check.Validate(cfg.AssistantTools); err != nil {
 				return cfg, err
 			}
@@ -282,11 +282,11 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 		return cfg, err
 	}
 	for _, speaker := range cfg.Speakers {
-		if speaker.Thermometer == "" {
+		if len(speaker.extra()) == 0 {
 			continue
 		}
 		snapshot := cfg.HomeSnapshot
-		snapshot.Entities = append(append([]string(nil), snapshot.Entities...), speaker.Thermometer)
+		snapshot.Entities = append(append([]string(nil), snapshot.Entities...), speaker.extra()...)
 		if err := snapshot.Validate(cfg.AssistantTools); err != nil {
 			return cfg, err
 		}
